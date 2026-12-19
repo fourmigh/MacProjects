@@ -1,11 +1,14 @@
 # AppInstaller — 根目录应用安装器
 
 原生 Swift/AppKit 小应用，放在本仓库根目录使用（构建产物 `MacProjects/AppInstaller.app`）。
-两个作用：
+窗口左边直接列出根目录下的项目文件夹（跳过隐藏目录、`apps/`、`app-installer/` 自身和 `*.app`），选中文件夹后右边显示版本状态和主按钮：
 
-1. **应用列表**：扫描根目录 `apps/*.app`，选中后点「打开」或双击启动，也可以在 Finder 中显示。
-2. **集中打包安装**：选择一个项目目录（含 `app.json`），自动检查环境（必要时运行 setup）、生成 `.app`、
-   ad-hoc 签名并写入 `apps/<AppName>.app`（覆盖旧版本，失败的临时目录不会破坏已有版本）。不写 `/Applications`。
+- 没有 `app.json` 的文件夹：显示提示，不提供操作按钮。
+- 还没构建过、缺少构建记录，或源码指纹与 App 不一致（“代码比 App 新”）：显示 **构建并安装**。
+- 代码与 `apps/<AppName>.app` 的构建记录一致：显示 **打开**（双击列表行也可以打开）。
+
+构建时会自动检查 `app.json` 里的 `ready`，不齐则运行 `setup`，然后生成 `.app`、写入源码指纹构建戳、
+ad-hoc 签名并替换 `apps/<AppName>.app`（失败的临时目录不会破坏已有版本）。不写 `/Applications`。
 
 ## 构建安装器自己
 
@@ -20,12 +23,12 @@ open AppInstaller.app
 
 ```bash
 ./AppInstaller.app/Contents/MacOS/AppInstaller --build eye-mouse   # 构建并安装到 apps/
-./AppInstaller.app/Contents/MacOS/AppInstaller --list              # 列出 apps/ 已安装应用
+./AppInstaller.app/Contents/MacOS/AppInstaller --list              # 列出根目录项目文件夹、状态、App 名
 ./AppInstaller.app/Contents/MacOS/AppInstaller --help
 ```
 
 `--build <目录>` 接受相对当前目录或绝对路径；旧命令末尾的 `--install` 会被忽略（兼容保留），构建结果始终写入 `apps/`。
-`--list` 每行输出 `<应用名>\t<app 绝对路径>`；`--help` 打印命令行用法。
+`--list` 每行输出 `<文件夹名>\t<状态>\t<App 名>`；`--help` 打印命令行用法。
 
 ## 项目 `app.json` 约定
 
@@ -70,7 +73,11 @@ open AppInstaller.app
 1. 校验项目目录和 `app.json` 字段（应用名、Bundle ID、`entry`、`setup`/`ready` 路径等）。
 2. 检查 `ready` 里的文件；有缺失就依次运行 `setup` 脚本（用 `/bin/bash`，PATH 自动补 Homebrew 路径）并复查。
 3. 在 `apps/` 下的隐藏临时目录生成 `Contents/MacOS/<executable>`、`Info.plist`、`PkgInfo`；启动脚本写入项目绝对路径并 `exec` `entry`。
-4. 用 `codesign --force --sign - --identifier <bundleId>` 做 ad-hoc 签名并 `codesign --verify --deep --strict` 校验。
-5. 结束同 Bundle ID 的正在运行应用，把临时目录整体替换到 `apps/<AppName>.app`（替换失败会回滚，保留旧版本）。
+4. 在 `Contents/Resources/build-info.json` 写入构建戳：`sourceFingerprint`（对 `app.json`、代码、脚本、`requirements.txt` 等文件内容做的 SHA-256，
+   排除 `.venv/`、`venv/`、`__pycache__/`、`models/`、`.git/`、隐藏文件、`README*.md`、日志、`.app`）、
+   `projectPath`、`appName`、`bundleId`、`builtAt`。界面用当前源码指纹与它比较来判断“代码比 App 新”；
+   没有构建戳的旧 `.app` 会显示“需要重新构建”。
+5. 用 `codesign --force --sign - --identifier <bundleId>` 做 ad-hoc 签名（覆盖构建戳等所有资源）并用 `codesign --verify --deep --strict` 校验。
+6. 结束同 Bundle ID 的正在运行应用，把临时目录整体替换到 `apps/<AppName>.app`（替换失败会回滚，保留旧版本）。
 
 `setup` 脚本可用环境：当前工作目录是项目目录，`PATH` 为 Homebrew 路径 + 系统路径。

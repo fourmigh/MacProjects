@@ -20,7 +20,7 @@
 
 | 目录 | 说明 | 状态 |
 |---|---|---|
-| [`app-installer/`](app-installer/README.md) | 根目录应用安装器：选项目目录 → 自动准备环境、打包 `.app` 到 `apps/`，并在应用列表里打开 | 可用 |
+| [`app-installer/`](app-installer/README.md) | 根目录应用安装器：列出项目文件夹，比较代码与 App 版本，按状态显示“构建并安装”或“打开” | 可用 |
 | [`eye-mouse/`](eye-mouse/README.md) | 用内置摄像头追踪眼球，让视线控制鼠标光标移动 | 可用（只移动光标） |
 
 ## 根目录应用安装器（通用）
@@ -29,19 +29,20 @@
 
 ```bash
 ./app-installer/scripts/build.sh     # 生成/更新 AppInstaller.app（源码在 app-installer/）
-open AppInstaller.app                # 选项目目录 → 构建并安装；已安装应用列在窗口里，可双击打开
+open AppInstaller.app                # 左侧列项目文件夹；右侧按“代码是否比 App 新”显示 构建并安装 / 打开
 
 # 也可以用命令行：
 ./AppInstaller.app/Contents/MacOS/AppInstaller --build eye-mouse
-./AppInstaller.app/Contents/MacOS/AppInstaller --list
+./AppInstaller.app/Contents/MacOS/AppInstaller --list    # 列出项目文件夹与状态
 ```
 
 - 构建产物放在根目录 `apps/<AppName>.app`（git 忽略）；装好后可直接 `open apps/<AppName>.app`。
+  打包时会在 App 内写入源码指纹构建戳；界面据此判断仓库里代码有没有比 App 新。
 - 每个需要打包的项目只写一个 `app.json` 声明名称、Bundle ID、入口、环境变量、权限说明和 setup/ready，
   不再各自维护 `make_app.sh`。详细字段见 [`app-installer/README.md`](app-installer/README.md)。
 - 安装器会先检查 `app.json` 里的 `ready` 文件，不齐时自动跑 `setup` 脚本，再统一生成 `.app`、ad-hoc 签名并校验，
   先结束同 Bundle ID 的运行中应用，再用临时目录整体替换 `apps/` 里的旧版本；构建失败不会破坏已有版本。
-- 命令行 `--build <目录>` 末尾的旧参数 `--install` 会兼容忽略；`--list` 可查看已安装应用，`--help` 查看用法。
+- 命令行 `--build <目录>` 末尾的旧参数 `--install` 会兼容忽略；`--list` 查看项目文件夹及构建状态，`--help` 查看用法。
 
 ## 系统权限入口（通用）
 

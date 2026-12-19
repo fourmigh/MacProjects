@@ -1,4 +1,5 @@
 import Cocoa
+import CryptoKit
 
 // MARK: - app.json 模型
 
@@ -148,6 +149,63 @@ enum ProcessRunner {
     }
 }
 
+// MARK: - 构建戳与源码指纹
+
+struct BuildInfo: Codable {
+    let sourceFingerprint: String
+    let projectPath: String
+    let appName: String
+    let bundleId: String
+    let builtAt: String
+}
+
+func computeSourceFingerprint(projectURL: URL) -> String {
+    let fm = FileManager.default
+    let rootURL = projectURL.standardizedFileURL
+    let rootPath = rootURL.path
+    let excludedDirectories: Set<String> = [
+        ".git", ".venv", "venv", "__pycache__", "models", "node_modules", ".build", "dist", "build"
+    ]
+    let excludedSuffixes = [".md", ".log", ".pyc", ".app"]
+
+    var files: [(relativePath: String, url: URL)] = []
+    if let enumerator = fm.enumerator(
+        at: rootURL,
+        includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey],
+        options: [.skipsHiddenFiles]
+    ) {
+        for case let url as URL in enumerator {
+            let name = url.lastPathComponent
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
+            if values?.isDirectory == true {
+                if excludedDirectories.contains(name) || url.pathExtension == "app" {
+                    enumerator.skipDescendants()
+                }
+                continue
+            }
+            guard values?.isRegularFile == true else { continue }
+            if excludedDirectories.contains(name) { continue }
+            let lowerName = name.lowercased()
+            if excludedSuffixes.contains(where: { lowerName.hasSuffix($0) }) { continue }
+            let relativePath = String(url.path.dropFirst(rootPath.count))
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            files.append((relativePath, url))
+        }
+    }
+
+    files.sort { $0.relativePath < $1.relativePath }
+    var hasher = SHA256()
+    for file in files {
+        hasher.update(data: Data(file.relativePath.utf8))
+        hasher.update(data: Data([0]))
+        if let data = try? Data(contentsOf: file.url) {
+            hasher.update(data: data)
+        }
+        hasher.update(data: Data([0]))
+    }
+    return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+}
+
 // MARK: - 集中打包器
 
 enum AppBuilder {
@@ -164,7 +222,7 @@ enum AppBuilder {
         }
     }
 
-    private static func validate(_ manifest: AppManifest) throws {
+    static func validate(_ manifest: AppManifest) throws {
         func checkName(_ value: String, field: String) throws {
             guard !value.isEmpty,
                   value != ".",
@@ -342,6 +400,19 @@ enum AppBuilder {
         try Data(launcher.utf8).write(to: executableURL)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executableURL.path)
 
+        // 源码指纹构建戳（必须在签名前写入，让签名覆盖它）
+        let buildInfo = BuildInfo(
+            sourceFingerprint: computeSourceFingerprint(projectURL: projectURL),
+            projectPath: projectURL.path,
+            appName: appName,
+            bundleId: manifest.bundleId,
+            builtAt: ISO8601DateFormatter().string(from: Date())
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let buildInfoData = try encoder.encode(buildInfo)
+        try buildInfoData.write(to: resourcesURL.appendingPathComponent("build-info.json"))
+
         status("签名 \(appName).app…")
         let signResult = try ProcessRunner.run(
             executable: "/usr/bin/codesign",
@@ -385,35 +456,128 @@ enum AppBuilder {
     }
 }
 
-// MARK: - 已安装应用扫描
+// MARK: - 项目文件夹扫描与版本比较
 
-struct InstalledApp {
-    let url: URL
-    let name: String
-    let bundleId: String
+struct ProjectItem {
+    enum State {
+        case noManifest(String)
+        case needsBuild(String)
+        case upToDate
+    }
+
+    let folderName: String
+    let folderURL: URL
+    let manifest: AppManifest?
+    let appURL: URL?
+    let state: State
+
+    var isInstallable: Bool {
+        if case .noManifest = state { return false }
+        return true
+    }
+
+    var statusText: String {
+        switch state {
+        case .noManifest(let message):
+            return message.contains("没有 app.json") ? "未配置 app.json" : "app.json 有误"
+        case .needsBuild(let reason):
+            return reason
+        case .upToDate:
+            return "App 已是最新"
+        }
+    }
+
+    var detailStatusText: String {
+        switch state {
+        case .noManifest(let message):
+            return message
+        case .needsBuild(let reason):
+            return reason
+        case .upToDate:
+            return "代码与 App 一致，可以直接打开"
+        }
+    }
 }
 
-func scanInstalledApps(repoRoot: URL) -> [InstalledApp] {
-    let appsDir = repoRoot.appendingPathComponent("apps", isDirectory: true)
-    guard let items = try? FileManager.default.contentsOfDirectory(
-        at: appsDir,
+func scanProjects(repoRoot: URL) -> [ProjectItem] {
+    let fm = FileManager.default
+    guard let items = try? fm.contentsOfDirectory(
+        at: repoRoot,
         includingPropertiesForKeys: [.isDirectoryKey],
         options: [.skipsHiddenFiles]
     ) else {
         return []
     }
-    return items
-        .filter { $0.pathExtension == "app" }
-        .compactMap { url in
-            let plistURL = url.appendingPathComponent("Contents/Info.plist")
-            let info = NSDictionary(contentsOf: plistURL) as? [String: Any]
-            let name = (info?["CFBundleDisplayName"] as? String)
-                ?? (info?["CFBundleName"] as? String)
-                ?? url.deletingPathExtension().lastPathComponent
-            let bundleId = (info?["CFBundleIdentifier"] as? String) ?? ""
-            return InstalledApp(url: url, name: name, bundleId: bundleId)
+    let folders = items.filter { url in
+        let name = url.lastPathComponent
+        if name == "apps" || name == "app-installer" || url.pathExtension == "app" { return false }
+        var isDirectory: ObjCBool = false
+        return fm.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }.sorted {
+        $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending
+    }
+    return folders.map { makeProjectItem(folderURL: $0, repoRoot: repoRoot) }
+}
+
+private func makeProjectItem(folderURL: URL, repoRoot: URL) -> ProjectItem {
+    let folderName = folderURL.lastPathComponent
+    let folder = folderURL.standardizedFileURL
+    let fm = FileManager.default
+    do {
+        let manifest = try AppBuilder.readManifest(projectURL: folder)
+        try AppBuilder.validate(manifest)
+        let appURL = repoRoot
+            .appendingPathComponent("apps", isDirectory: true)
+            .appendingPathComponent("\(manifest.appName).app")
+        guard fm.fileExists(atPath: appURL.path) else {
+            return ProjectItem(
+                folderName: folderName,
+                folderURL: folder,
+                manifest: manifest,
+                appURL: appURL,
+                state: .needsBuild("尚未构建")
+            )
         }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let buildInfoURL = appURL.appendingPathComponent("Contents/Resources/build-info.json")
+        guard let data = try? Data(contentsOf: buildInfoURL),
+              let buildInfo = try? JSONDecoder().decode(BuildInfo.self, from: data) else {
+            return ProjectItem(
+                folderName: folderName,
+                folderURL: folder,
+                manifest: manifest,
+                appURL: appURL,
+                state: .needsBuild("需要重新构建")
+            )
+        }
+        let currentFingerprint = computeSourceFingerprint(projectURL: folder)
+        if buildInfo.sourceFingerprint != currentFingerprint
+            || buildInfo.projectPath != folder.path
+            || buildInfo.appName != manifest.appName
+            || buildInfo.bundleId != manifest.bundleId {
+            return ProjectItem(
+                folderName: folderName,
+                folderURL: folder,
+                manifest: manifest,
+                appURL: appURL,
+                state: .needsBuild("代码比 App 新")
+            )
+        }
+        return ProjectItem(
+            folderName: folderName,
+            folderURL: folder,
+            manifest: manifest,
+            appURL: appURL,
+            state: .upToDate
+        )
+    } catch {
+        return ProjectItem(
+            folderName: folderName,
+            folderURL: folder,
+            manifest: nil,
+            appURL: nil,
+            state: .noManifest(error.localizedDescription)
+        )
+    }
 }
 
 func detectRepoRoot() -> URL {
@@ -444,7 +608,7 @@ func printUsage() {
     用法：
       AppInstaller                               打开图形界面
       AppInstaller --build <项目目录> [--install]  检查环境、构建并安装到 apps/（--install 为兼容保留，可省略）
-      AppInstaller --list                        列出 apps/ 里已安装的应用
+      AppInstaller --list                        列出根目录项目文件夹及构建状态
       AppInstaller --help                        显示帮助
     """
     print(text)
@@ -484,12 +648,13 @@ func runCLIIfNeeded() -> Bool {
         }
     }
     if args.contains("--list") {
-        let apps = scanInstalledApps(repoRoot: detectRepoRoot())
-        if apps.isEmpty {
-            print("apps/ 里还没有应用")
+        let projects = scanProjects(repoRoot: detectRepoRoot())
+        if projects.isEmpty {
+            print("根目录没有项目文件夹")
         } else {
-            for app in apps {
-                print("\(app.name)\t\(app.url.path)")
+            for project in projects {
+                let appName = project.manifest?.appName ?? "-"
+                print("\(project.folderName)\t\(project.statusText)\t\(appName)")
             }
         }
         exit(0)
@@ -499,33 +664,68 @@ func runCLIIfNeeded() -> Bool {
 
 // MARK: - 图形界面
 
+final class ProjectCellView: NSTableCellView {
+    let iconView = NSImageView()
+    let nameLabel = NSTextField(labelWithString: "")
+    let statusLabel = NSTextField(labelWithString: "")
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+        nameLabel.font = .systemFont(ofSize: 13)
+        nameLabel.lineBreakMode = .byTruncatingTail
+
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.font = .systemFont(ofSize: 11)
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.lineBreakMode = .byTruncatingTail
+
+        addSubview(iconView)
+        addSubview(nameLabel)
+        addSubview(statusLabel)
+
+        NSLayoutConstraint.activate([
+            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 24),
+            iconView.heightAnchor.constraint(equalToConstant: 24),
+            nameLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            nameLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            nameLabel.topAnchor.constraint(equalTo: topAnchor, constant: 5),
+            statusLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
+            statusLabel.trailingAnchor.constraint(equalTo: nameLabel.trailingAnchor),
+            statusLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 1)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private var window: NSWindow!
     private let tableView = NSTableView()
     private let logView = NSTextView()
-    private let statusLabel = NSTextField(labelWithString: "就绪")
-    private let projectLabel = NSTextField(labelWithString: "尚未选择项目目录")
-    private let openButton = NSButton()
-    private let revealButton = NSButton()
+    private let detailTitleLabel = NSTextField(labelWithString: "选择左侧文件夹")
+    private let detailMetaLabel = NSTextField(labelWithString: "")
+    private let detailPathLabel = NSTextField(labelWithString: "")
+    private let detailStatusLabel = NSTextField(labelWithString: "")
+    private let primaryButton = NSButton()
     private let refreshButton = NSButton()
-    private let chooseButton = NSButton()
-    private let buildButton = NSButton()
 
     private let repoRoot = detectRepoRoot()
-    private var apps: [InstalledApp] = []
-    private var projectURL: URL?
+    private var projects: [ProjectItem] = []
     private var isBusy = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenu()
         setupWindow()
         NSApp.activate(ignoringOtherApps: true)
-
-        if let path = UserDefaults.standard.string(forKey: "lastProject"),
-           FileManager.default.fileExists(atPath: path) {
-            setProject(URL(fileURLWithPath: path))
-        }
-        reloadApps()
+        reloadProjects()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -561,96 +761,137 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     private func setupWindow() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
         window.title = "MacProjects 应用安装器"
-        window.minSize = NSSize(width: 680, height: 520)
+        window.minSize = NSSize(width: 700, height: 500)
         window.isReleasedWhenClosed = false
         window.center()
         self.window = window
 
         guard let content = window.contentView else { return }
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(stack)
+
+        let leftPane = NSView()
+        let rightPane = NSView()
+        leftPane.translatesAutoresizingMaskIntoConstraints = false
+        rightPane.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(leftPane)
+        content.addSubview(rightPane)
 
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
+            leftPane.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            leftPane.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+            leftPane.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+            leftPane.widthAnchor.constraint(equalToConstant: 230),
+            rightPane.leadingAnchor.constraint(equalTo: leftPane.trailingAnchor, constant: 16),
+            rightPane.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            rightPane.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+            rightPane.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
         ])
 
-        // 已安装应用
-        let installedHeading = NSTextField(labelWithString: "已安装应用（apps/）")
-        installedHeading.font = .boldSystemFont(ofSize: 13)
-        stack.addArrangedSubview(installedHeading)
+        // 左侧：项目文件夹列表
+        let leftStack = NSStackView()
+        leftStack.orientation = .vertical
+        leftStack.alignment = .leading
+        leftStack.spacing = 8
+        leftStack.distribution = .fill
+        leftStack.translatesAutoresizingMaskIntoConstraints = false
+        leftPane.addSubview(leftStack)
+        NSLayoutConstraint.activate([
+            leftStack.leadingAnchor.constraint(equalTo: leftPane.leadingAnchor),
+            leftStack.trailingAnchor.constraint(equalTo: leftPane.trailingAnchor),
+            leftStack.topAnchor.constraint(equalTo: leftPane.topAnchor),
+            leftStack.bottomAnchor.constraint(equalTo: leftPane.bottomAnchor)
+        ])
 
-        let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("app"))
-        tableColumn.title = "应用"
+        let listHeading = NSTextField(labelWithString: "项目文件夹")
+        listHeading.font = .boldSystemFont(ofSize: 13)
+        leftStack.addArrangedSubview(listHeading)
+
+        let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("project"))
+        tableColumn.title = "文件夹"
         tableColumn.resizingMask = .autoresizingMask
         tableView.addTableColumn(tableColumn)
         tableView.headerView = nil
-        tableView.rowHeight = 34
+        tableView.rowHeight = 46
         tableView.dataSource = self
         tableView.delegate = self
         tableView.target = self
-        tableView.doubleAction = #selector(openSelectedApp(_:))
+        tableView.doubleAction = #selector(tableDoubleClicked(_:))
 
         let tableScroll = NSScrollView()
         tableScroll.documentView = tableView
         tableScroll.hasVerticalScroller = true
         tableScroll.borderType = .bezelBorder
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
-        tableScroll.heightAnchor.constraint(equalToConstant: 170).isActive = true
-        tableScroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        stack.addArrangedSubview(tableScroll)
+        tableScroll.setContentHuggingPriority(.defaultLow, for: .vertical)
+        leftStack.addArrangedSubview(tableScroll)
+        tableScroll.widthAnchor.constraint(equalTo: leftStack.widthAnchor).isActive = true
 
-        configureButton(openButton, title: "打开", action: #selector(openSelectedApp(_:)))
-        configureButton(revealButton, title: "在 Finder 中显示", action: #selector(revealSelectedApp(_:)))
-        configureButton(refreshButton, title: "刷新", action: #selector(refreshApps(_:)))
-        let listButtons = NSStackView(views: [openButton, revealButton, refreshButton])
-        listButtons.orientation = .horizontal
-        listButtons.spacing = 8
-        stack.addArrangedSubview(listButtons)
+        configureButton(refreshButton, title: "刷新列表", action: #selector(refreshProjects(_:)))
+        leftStack.addArrangedSubview(refreshButton)
 
-        let separator = NSBox()
-        separator.boxType = .separator
-        separator.translatesAutoresizingMaskIntoConstraints = false
-        separator.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        stack.addArrangedSubview(separator)
+        // 右侧：选中项目详情 + 主按钮 + 日志
+        let rightStack = NSStackView()
+        rightStack.orientation = .vertical
+        rightStack.alignment = .leading
+        rightStack.spacing = 10
+        rightStack.distribution = .fill
+        rightStack.translatesAutoresizingMaskIntoConstraints = false
+        rightPane.addSubview(rightStack)
+        NSLayoutConstraint.activate([
+            rightStack.leadingAnchor.constraint(equalTo: rightPane.leadingAnchor),
+            rightStack.trailingAnchor.constraint(equalTo: rightPane.trailingAnchor),
+            rightStack.topAnchor.constraint(equalTo: rightPane.topAnchor),
+            rightStack.bottomAnchor.constraint(equalTo: rightPane.bottomAnchor)
+        ])
 
-        // 从项目目录构建
-        let buildHeading = NSTextField(labelWithString: "从项目目录构建")
-        buildHeading.font = .boldSystemFont(ofSize: 13)
-        stack.addArrangedSubview(buildHeading)
+        detailTitleLabel.font = .boldSystemFont(ofSize: 20)
+        detailTitleLabel.lineBreakMode = .byTruncatingTail
+        detailTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        rightStack.addArrangedSubview(detailTitleLabel)
+        detailTitleLabel.widthAnchor.constraint(equalTo: rightStack.widthAnchor).isActive = true
 
-        projectLabel.font = .systemFont(ofSize: 12)
-        projectLabel.lineBreakMode = .byTruncatingMiddle
-        projectLabel.isSelectable = true
-        projectLabel.translatesAutoresizingMaskIntoConstraints = false
-        projectLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        stack.addArrangedSubview(projectLabel)
+        detailMetaLabel.font = .systemFont(ofSize: 12)
+        detailMetaLabel.textColor = .secondaryLabelColor
+        detailMetaLabel.lineBreakMode = .byTruncatingMiddle
+        detailMetaLabel.translatesAutoresizingMaskIntoConstraints = false
+        rightStack.addArrangedSubview(detailMetaLabel)
+        detailMetaLabel.widthAnchor.constraint(equalTo: rightStack.widthAnchor).isActive = true
 
-        configureButton(chooseButton, title: "选择目录…", action: #selector(chooseProject(_:)))
-        configureButton(buildButton, title: "构建并安装", action: #selector(buildAndInstall(_:)))
-        let buildButtons = NSStackView(views: [chooseButton, buildButton])
-        buildButtons.orientation = .horizontal
-        buildButtons.spacing = 8
-        stack.addArrangedSubview(buildButtons)
+        detailPathLabel.font = .systemFont(ofSize: 11)
+        detailPathLabel.textColor = .tertiaryLabelColor
+        detailPathLabel.lineBreakMode = .byTruncatingMiddle
+        detailPathLabel.isSelectable = true
+        detailPathLabel.translatesAutoresizingMaskIntoConstraints = false
+        rightStack.addArrangedSubview(detailPathLabel)
+        detailPathLabel.widthAnchor.constraint(equalTo: rightStack.widthAnchor).isActive = true
 
-        statusLabel.font = .systemFont(ofSize: 12)
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.lineBreakMode = .byTruncatingMiddle
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        statusLabel.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        stack.addArrangedSubview(statusLabel)
+        detailStatusLabel.font = .systemFont(ofSize: 14)
+        detailStatusLabel.textColor = .secondaryLabelColor
+        detailStatusLabel.lineBreakMode = .byWordWrapping
+        detailStatusLabel.maximumNumberOfLines = 2
+        detailStatusLabel.translatesAutoresizingMaskIntoConstraints = false
+        rightStack.addArrangedSubview(detailStatusLabel)
+        detailStatusLabel.widthAnchor.constraint(equalTo: rightStack.widthAnchor).isActive = true
+
+        configureButton(primaryButton, title: "构建并安装", action: #selector(primaryAction(_:)))
+        primaryButton.controlSize = .large
+        primaryButton.font = .systemFont(ofSize: 14, weight: .medium)
+        primaryButton.translatesAutoresizingMaskIntoConstraints = false
+        rightStack.addArrangedSubview(primaryButton)
+        NSLayoutConstraint.activate([
+            primaryButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 150),
+            primaryButton.heightAnchor.constraint(equalToConstant: 34)
+        ])
+
+        let logHeading = NSTextField(labelWithString: "构建日志")
+        logHeading.font = .systemFont(ofSize: 12, weight: .semibold)
+        logHeading.textColor = .secondaryLabelColor
+        rightStack.addArrangedSubview(logHeading)
 
         logView.isEditable = false
         logView.isSelectable = true
@@ -666,59 +907,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         logScroll.hasVerticalScroller = true
         logScroll.borderType = .bezelBorder
         logScroll.translatesAutoresizingMaskIntoConstraints = false
-        logScroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-        logScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 140).isActive = true
+        logScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 150).isActive = true
         logScroll.setContentHuggingPriority(.defaultLow, for: .vertical)
-        stack.addArrangedSubview(logScroll)
+        rightStack.addArrangedSubview(logScroll)
+        logScroll.widthAnchor.constraint(equalTo: rightStack.widthAnchor).isActive = true
 
-        window.contentView = content
         window.makeKeyAndOrderFront(nil)
-        updateButtons()
+        updateDetail()
     }
 
-    private func reloadApps(selecting url: URL? = nil) {
-        apps = scanInstalledApps(repoRoot: repoRoot)
+    private func selectedProject() -> ProjectItem? {
+        let row = tableView.selectedRow
+        guard row >= 0, row < projects.count else { return nil }
+        return projects[row]
+    }
+
+    private func reloadProjects(selectingFolderName: String? = nil) {
+        let targetName = selectingFolderName ?? selectedProject()?.folderName
+        projects = scanProjects(repoRoot: repoRoot)
         tableView.reloadData()
-        if let url = url,
-           let index = apps.firstIndex(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) {
+        var targetIndex: Int?
+        if let targetName = targetName,
+           let index = projects.firstIndex(where: { $0.folderName == targetName }) {
+            targetIndex = index
+        } else if let index = projects.firstIndex(where: { $0.isInstallable }) {
+            targetIndex = index
+        } else if !projects.isEmpty {
+            targetIndex = 0
+        }
+        if let index = targetIndex {
             tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
             tableView.scrollRowToVisible(index)
-        } else if !apps.isEmpty && tableView.selectedRow < 0 {
-            tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+        } else {
+            tableView.deselectAll(nil)
         }
-        updateButtons()
+        updateDetail()
     }
 
-    private func selectedApp() -> InstalledApp? {
-        let row = tableView.selectedRow
-        guard row >= 0, row < apps.count else { return nil }
-        return apps[row]
-    }
-
-    private func updateButtons() {
-        let hasSelection = selectedApp() != nil && !isBusy
-        openButton.isEnabled = hasSelection
-        revealButton.isEnabled = hasSelection
+    private func updateDetail() {
         refreshButton.isEnabled = !isBusy
-        chooseButton.isEnabled = !isBusy
-        buildButton.isEnabled = !isBusy && projectURL != nil
-    }
-
-    private func setProject(_ url: URL) {
-        projectURL = url
-        UserDefaults.standard.set(url.path, forKey: "lastProject")
-        do {
-            let manifest = try AppBuilder.readManifest(projectURL: url)
-            let relative = url.path.replacingOccurrences(of: repoRoot.path + "/", with: "")
-            projectLabel.stringValue = "\(manifest.appName)  ·  \(relative)  ·  \(manifest.bundleId)"
-            projectLabel.textColor = .labelColor
-            statusLabel.stringValue = "就绪：点击“构建并安装”"
-        } catch {
-            projectLabel.stringValue = url.path
-            projectLabel.textColor = .systemRed
-            statusLabel.stringValue = "未检测到有效的 app.json"
+        tableView.isEnabled = !isBusy
+        guard let project = selectedProject() else {
+            detailTitleLabel.stringValue = "选择左侧文件夹"
+            detailMetaLabel.stringValue = ""
+            detailPathLabel.stringValue = ""
+            detailStatusLabel.stringValue = "根目录下的项目文件夹会列在左侧"
+            detailStatusLabel.textColor = .secondaryLabelColor
+            primaryButton.isHidden = true
+            primaryButton.isEnabled = false
+            return
         }
-        updateButtons()
+        detailTitleLabel.stringValue = project.folderName
+        if let manifest = project.manifest {
+            detailMetaLabel.stringValue = "\(manifest.appName)  ·  \(manifest.bundleId)"
+        } else {
+            detailMetaLabel.stringValue = "未配置 app.json"
+        }
+        detailPathLabel.stringValue = project.folderURL.path
+        detailStatusLabel.stringValue = project.detailStatusText
+        switch project.state {
+        case .noManifest:
+            primaryButton.isHidden = true
+            primaryButton.isEnabled = false
+            detailStatusLabel.textColor = project.statusText == "未配置 app.json" ? .secondaryLabelColor : .systemRed
+        case .needsBuild:
+            primaryButton.isHidden = false
+            primaryButton.title = "构建并安装"
+            primaryButton.isEnabled = !isBusy
+            detailStatusLabel.textColor = .systemOrange
+        case .upToDate:
+            primaryButton.isHidden = false
+            primaryButton.title = "打开"
+            primaryButton.isEnabled = !isBusy
+            detailStatusLabel.textColor = .systemGreen
+        }
     }
 
     private func appendLog(_ text: String) {
@@ -726,45 +988,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         logView.scrollToEndOfDocument(nil)
     }
 
-    @objc private func openSelectedApp(_ sender: Any?) {
-        guard let app = selectedApp() else { return }
-        NSWorkspace.shared.open(app.url)
+    @objc private func refreshProjects(_ sender: Any?) {
+        guard !isBusy else { return }
+        reloadProjects()
     }
 
-    @objc private func revealSelectedApp(_ sender: Any?) {
-        guard let app = selectedApp() else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([app.url])
-    }
-
-    @objc private func refreshApps(_ sender: Any?) {
-        reloadApps(selecting: selectedApp()?.url)
-    }
-
-    @objc private func chooseProject(_ sender: Any?) {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = false
-        panel.directoryURL = projectURL ?? repoRoot
-        panel.message = "选择包含 app.json 的项目目录"
-        panel.prompt = "选择"
-        if panel.runModal() == .OK, let url = panel.url {
-            setProject(url)
+    @objc private func primaryAction(_ sender: Any?) {
+        guard let project = selectedProject(), !isBusy else { return }
+        switch project.state {
+        case .noManifest:
+            return
+        case .upToDate:
+            if let appURL = project.appURL {
+                NSWorkspace.shared.open(appURL)
+            }
+        case .needsBuild:
+            startBuild(for: project)
         }
     }
 
-    @objc private func buildAndInstall(_ sender: Any?) {
-        guard let projectURL = projectURL, !isBusy else { return }
-        isBusy = true
-        updateButtons()
-        logView.string = ""
-        statusLabel.stringValue = "开始构建…"
+    @objc private func tableDoubleClicked(_ sender: Any?) {
+        guard let project = selectedProject(), !isBusy else { return }
+        if case .upToDate = project.state, let appURL = project.appURL {
+            NSWorkspace.shared.open(appURL)
+        }
+    }
 
+    private func startBuild(for project: ProjectItem) {
+        isBusy = true
+        logView.string = ""
         let root = repoRoot
+        let folderName = project.folderName
+        let projectURL = project.folderURL
+        updateDetail()
+        detailStatusLabel.stringValue = "开始构建…"
+        detailStatusLabel.textColor = .secondaryLabelColor
+
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
-                let installed = try AppBuilder.install(
+                _ = try AppBuilder.install(
                     projectURL: projectURL,
                     repoRoot: root,
                     log: { chunk in
@@ -774,15 +1036,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                     },
                     status: { text in
                         DispatchQueue.main.async {
-                            self?.statusLabel.stringValue = text
+                            self?.detailStatusLabel.stringValue = text
                         }
                     }
                 )
                 DispatchQueue.main.async {
                     guard let self = self else { return }
                     self.isBusy = false
-                    self.reloadApps(selecting: installed)
-                    self.statusLabel.stringValue = "已安装到 apps/：\(installed.lastPathComponent)"
+                    self.reloadProjects(selectingFolderName: folderName)
                 }
             } catch {
                 let message = error.localizedDescription
@@ -790,8 +1051,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                     guard let self = self else { return }
                     self.isBusy = false
                     self.appendLog("\n错误：\(message)\n")
-                    self.statusLabel.stringValue = "构建或安装失败"
-                    self.updateButtons()
+                    self.reloadProjects(selectingFolderName: folderName)
+                    self.detailStatusLabel.stringValue = "构建失败：\(message)"
+                    self.detailStatusLabel.textColor = .systemRed
                     let alert = NSAlert()
                     alert.alertStyle = .warning
                     alert.messageText = "构建或安装失败"
@@ -806,54 +1068,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     // MARK: NSTableViewDataSource / Delegate
 
     func numberOfRows(in tableView: NSTableView) -> Int {
-        apps.count
+        projects.count
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        guard row >= 0, row < apps.count else { return nil }
-        let app = apps[row]
-        let identifier = NSUserInterfaceItemIdentifier("AppCell")
-        let cell: NSTableCellView
-        if let reused = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTableCellView {
+        guard row >= 0, row < projects.count else { return nil }
+        let project = projects[row]
+        let identifier = NSUserInterfaceItemIdentifier("ProjectCell")
+        let cell: ProjectCellView
+        if let reused = tableView.makeView(withIdentifier: identifier, owner: self) as? ProjectCellView {
             cell = reused
         } else {
-            let newCell = NSTableCellView()
+            let newCell = ProjectCellView()
             newCell.identifier = identifier
-
-            let imageView = NSImageView()
-            imageView.translatesAutoresizingMaskIntoConstraints = false
-            imageView.imageScaling = .scaleProportionallyUpOrDown
-
-            let textField = NSTextField(labelWithString: "")
-            textField.translatesAutoresizingMaskIntoConstraints = false
-            textField.lineBreakMode = .byTruncatingTail
-
-            newCell.addSubview(imageView)
-            newCell.addSubview(textField)
-            newCell.imageView = imageView
-            newCell.textField = textField
-
-            NSLayoutConstraint.activate([
-                imageView.leadingAnchor.constraint(equalTo: newCell.leadingAnchor, constant: 8),
-                imageView.centerYAnchor.constraint(equalTo: newCell.centerYAnchor),
-                imageView.widthAnchor.constraint(equalToConstant: 22),
-                imageView.heightAnchor.constraint(equalToConstant: 22),
-                textField.leadingAnchor.constraint(equalTo: imageView.trailingAnchor, constant: 8),
-                textField.trailingAnchor.constraint(equalTo: newCell.trailingAnchor, constant: -8),
-                textField.centerYAnchor.constraint(equalTo: newCell.centerYAnchor)
-            ])
             cell = newCell
         }
-
-        cell.textField?.stringValue = app.name
-        let icon = NSWorkspace.shared.icon(forFile: app.url.path)
-        icon.size = NSSize(width: 22, height: 22)
-        cell.imageView?.image = icon
+        cell.nameLabel.stringValue = project.folderName
+        cell.statusLabel.stringValue = project.statusText
+        switch project.state {
+        case .noManifest:
+            cell.statusLabel.textColor = .secondaryLabelColor
+        case .needsBuild:
+            cell.statusLabel.textColor = .systemOrange
+        case .upToDate:
+            cell.statusLabel.textColor = .systemGreen
+        }
+        let icon = NSWorkspace.shared.icon(forFile: project.folderURL.path)
+        icon.size = NSSize(width: 24, height: 24)
+        cell.iconView.image = icon
         return cell
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        updateButtons()
+        updateDetail()
     }
 }
 
