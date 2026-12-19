@@ -1,0 +1,15 @@
+{
+  "appName": "LLMCompare",
+  "bundleId": "com.caojun.llmcompare",
+  "executable": "LLMCompare",
+  "version": "0.1.0",
+  "buildVersion": "1",
+  "minSystemVersion": "12.0",
+  "entry": [".venv/bin/python", "-m", "llm_compare.main"],
+  "env": {
+    "PYTHONPATH": "{ROOT}",
+    "PYTHONUNBUFFERED": "1"
+  },
+  "setup": ["scripts/setup.sh"],
+  "ready": [".venv/bin/python", ".venv/.ready"]
+}

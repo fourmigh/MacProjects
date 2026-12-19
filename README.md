@@ -22,6 +22,7 @@
 |---|---|---|
 | [`app-installer/`](app-installer/README.md) | 根目录应用安装器：列出项目文件夹，比较代码与 App 版本，按状态显示“构建并安装”或“打开” | 可用 |
 | [`eye-mouse/`](eye-mouse/README.md) | 用内置摄像头追踪眼球，让视线控制鼠标光标移动 | 可用（只移动光标） |
+| [`llm-compare/`](llm-compare/README.md) | 本地 Ollama 与 OpenCode 云端模型并排对比：同时提问、流式/整段回复、耗时与速度数据 | 可用 |
 
 ## 根目录应用安装器（通用）
 
