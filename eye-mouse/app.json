@@ -1,0 +1,18 @@
+{
+  "appName": "EyeMouse",
+  "bundleId": "com.caojun.eyemouse",
+  "executable": "EyeMouse",
+  "version": "0.1.0",
+  "buildVersion": "1",
+  "minSystemVersion": "12.0",
+  "entry": [".venv/bin/python", "-m", "eye_mouse.main"],
+  "env": {
+    "PYTHONPATH": "{ROOT}",
+    "PYTHONUNBUFFERED": "1"
+  },
+  "infoPlist": {
+    "NSCameraUsageDescription": "EyeMouse 需要用摄像头追踪你的眼球位置来移动鼠标指针。画面只在本机处理，不会上传或保存。"
+  },
+  "setup": ["scripts/setup.sh"],
+  "ready": [".venv/bin/python", "models/face_landmarker.task"]
+}

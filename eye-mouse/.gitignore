@@ -1,0 +1,10 @@
+# 虚拟环境
+.venv/
+
+# 模型文件（由 scripts/setup.sh 下载，约 3.6MB）
+models/*.task
+
+# Python / 系统
+__pycache__/
+*.py[cod]
+.DS_Store
