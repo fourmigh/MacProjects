@@ -1,0 +1,68 @@
+/* AppInstaller 本地化文案（简体中文，默认语言）。
+   新增或修改文案时，请同步更新 zh-Hans 与 en 两套文件，并保持代码里的中文默认值一致。 */
+
+/* 错误信息 */
+"error.unsupportedPlistType" = "不支持的 Info.plist 值类型";
+"error.noManifest" = "目录里没有 app.json：%1$@";
+"error.manifestParse" = "app.json 解析失败：%1$@";
+"error.invalidField" = "app.json 的 %1$@ 不合法：%2$@";
+"error.invalidBundleId" = "app.json 的 bundleId 不合法：%1$@";
+"error.missingEntry" = "app.json 缺少 entry";
+"error.invalidEnvName" = "app.json 的 env 变量名不合法：%1$@";
+"error.readyPathNotRelative" = "app.json 的 ready 路径必须是项目内相对路径：%1$@";
+"error.setupPathNotRelative" = "app.json 的 setup 路径必须是项目内相对路径：%1$@";
+"error.projectNotFound" = "项目目录不存在：%1$@";
+"error.missingEnvironment" = "缺少运行环境：%1$@，且 app.json 没有配置 setup";
+"error.setupScriptNotFound" = "setup 脚本不存在：%1$@";
+"error.setupScriptFailed" = "%1$@ 执行失败（退出码 %2$d）";
+"error.setupIncomplete" = "setup 完成后仍缺少：%1$@";
+"error.codesignFailed" = "codesign 失败：%1$@";
+"error.verifyFailed" = "签名校验失败：%1$@";
+
+/* 构建日志与状态 */
+"log.terminatingRunning" = "==> 退出正在运行的 %1$@\n";
+"log.runningSetup" = "==> 运行 %1$@\n";
+"log.generated" = "已生成 %1$@\n";
+"log.errorLine" = "\n错误：%1$@\n";
+"status.preparingEnvironment" = "准备环境…";
+"status.generatingApp" = "生成 %1$@.app…";
+"status.signingApp" = "签名 %1$@.app…";
+"status.writingApps" = "写入 apps/…";
+"status.done" = "完成";
+
+/* 项目状态 */
+"status.noManifest" = "未配置 app.json";
+"status.invalidManifest" = "app.json 有误";
+"status.notBuilt" = "尚未构建";
+"status.needsRebuild" = "需要重新构建";
+"status.sourceNewer" = "代码比 App 新";
+"status.upToDate" = "App 已是最新";
+"status.upToDateDetail" = "代码与 App 一致，可以直接打开";
+
+/* 命令行 */
+"cli.usage.header" = "用法：";
+"cli.usage.gui" = "  AppInstaller                               打开图形界面";
+"cli.usage.build" = "  AppInstaller --build <项目目录> [--install]  检查环境、构建并安装到 apps/（--install 为兼容保留，可省略）";
+"cli.usage.list" = "  AppInstaller --list                        列出根目录项目文件夹及构建状态";
+"cli.usage.help" = "  AppInstaller --help                        显示帮助";
+"cli.error.buildNeedsPath" = "错误：--build 需要一个项目目录\n";
+"cli.error.line" = "错误：%1$@\n";
+"cli.installDone" = "完成：%1$@\n";
+"cli.noProjects" = "根目录没有项目文件夹";
+
+/* 图形界面 */
+"menu.about" = "关于应用安装器";
+"menu.quit" = "退出应用安装器";
+"window.title" = "MacProjects 应用安装器";
+"list.heading" = "项目文件夹";
+"table.folderColumn" = "文件夹";
+"button.refresh" = "刷新列表";
+"button.buildAndInstall" = "构建并安装";
+"button.open" = "打开";
+"gui.buildLogHeading" = "构建日志";
+"gui.selectFolderTitle" = "选择左侧文件夹";
+"gui.noSelectionHint" = "根目录下的项目文件夹会列在左侧";
+"gui.buildStarting" = "开始构建…";
+"gui.buildFailedStatus" = "构建失败：%1$@";
+"alert.buildFailedTitle" = "构建或安装失败";
+"alert.ok" = "好";

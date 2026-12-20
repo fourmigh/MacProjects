@@ -1,0 +1,68 @@
+/* AppInstaller localization (English).
+   Keep in sync with zh-Hans.lproj/Localizable.strings when adding or changing strings. */
+
+/* Errors */
+"error.unsupportedPlistType" = "Unsupported Info.plist value type";
+"error.noManifest" = "No app.json in folder: %1$@";
+"error.manifestParse" = "Failed to parse app.json: %1$@";
+"error.invalidField" = "Invalid %1$@ in app.json: %2$@";
+"error.invalidBundleId" = "Invalid bundleId in app.json: %1$@";
+"error.missingEntry" = "app.json is missing entry";
+"error.invalidEnvName" = "Invalid env variable name in app.json: %1$@";
+"error.readyPathNotRelative" = "ready path in app.json must be relative to the project: %1$@";
+"error.setupPathNotRelative" = "setup path in app.json must be relative to the project: %1$@";
+"error.projectNotFound" = "Project folder does not exist: %1$@";
+"error.missingEnvironment" = "Missing runtime files: %1$@, and app.json has no setup configured";
+"error.setupScriptNotFound" = "Setup script not found: %1$@";
+"error.setupScriptFailed" = "%1$@ failed (exit code %2$d)";
+"error.setupIncomplete" = "Still missing after setup: %1$@";
+"error.codesignFailed" = "codesign failed: %1$@";
+"error.verifyFailed" = "Signature verification failed: %1$@";
+
+/* Build log and status */
+"log.terminatingRunning" = "==> Quitting running %1$@\n";
+"log.runningSetup" = "==> Running %1$@\n";
+"log.generated" = "Generated %1$@\n";
+"log.errorLine" = "\nError: %1$@\n";
+"status.preparingEnvironment" = "Preparing environment…";
+"status.generatingApp" = "Generating %1$@.app…";
+"status.signingApp" = "Signing %1$@.app…";
+"status.writingApps" = "Writing to apps/…";
+"status.done" = "Done";
+
+/* Project status */
+"status.noManifest" = "No app.json";
+"status.invalidManifest" = "Invalid app.json";
+"status.notBuilt" = "Not built yet";
+"status.needsRebuild" = "Rebuild required";
+"status.sourceNewer" = "Source is newer than app";
+"status.upToDate" = "App is up to date";
+"status.upToDateDetail" = "Code matches the app; ready to open";
+
+/* Command line */
+"cli.usage.header" = "Usage:";
+"cli.usage.gui" = "  AppInstaller                               Open the graphical interface";
+"cli.usage.build" = "  AppInstaller --build <project-dir> [--install]  Check environment, build and install to apps/ (--install is accepted for compatibility and can be omitted)";
+"cli.usage.list" = "  AppInstaller --list                        List project folders and build status";
+"cli.usage.help" = "  AppInstaller --help                        Show this help";
+"cli.error.buildNeedsPath" = "Error: --build requires a project folder\n";
+"cli.error.line" = "Error: %1$@\n";
+"cli.installDone" = "Done: %1$@\n";
+"cli.noProjects" = "No project folders in repository root";
+
+/* Graphical interface */
+"menu.about" = "About App Installer";
+"menu.quit" = "Quit App Installer";
+"window.title" = "MacProjects App Installer";
+"list.heading" = "Project Folders";
+"table.folderColumn" = "Folder";
+"button.refresh" = "Refresh List";
+"button.buildAndInstall" = "Build & Install";
+"button.open" = "Open";
+"gui.buildLogHeading" = "Build Log";
+"gui.selectFolderTitle" = "Select a folder on the left";
+"gui.noSelectionHint" = "Project folders in the repository root are listed on the left";
+"gui.buildStarting" = "Starting build…";
+"gui.buildFailedStatus" = "Build failed: %1$@";
+"alert.buildFailedTitle" = "Build or installation failed";
+"alert.ok" = "OK";

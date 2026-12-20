@@ -19,6 +19,15 @@ ad-hoc 签名并替换 `apps/<AppName>.app`（失败的临时目录不会破坏�
 open AppInstaller.app
 ```
 
+## 本地化
+
+界面、弹窗、日志和命令行输出按根目录 README 的「文字国际化规范」处理，默认语言为简体中文：
+
+- 文案资源在 `app-installer/Resources/<语言>.lproj/`：`Localizable.strings` 放界面、状态、报错和命令行文案，`InfoPlist.strings` 放应用显示名；目前有 `zh-Hans`（默认）和 `en`。
+- `build.sh` 编译后会用 `plutil -lint` 校验每个 `.strings`，再把 `*.lproj` 拷进 `AppInstaller.app/Contents/Resources/`；改完文案要重新运行 `build.sh`。
+- 代码里用 `L("key", "中文默认值")` 取文案，带变量用 `LF("key", "…%1$@…", 参数)`；新增 key 时同步更新所有语言的 `Localizable.strings`，并保证中文值与代码默认值一致。
+- 临时验证其他语言：`./AppInstaller.app/Contents/MacOS/AppInstaller -AppleLanguages '(en)' --help`（换成 `fr` 可验证回退中文）。
+
 ## 命令行模式
 
 ```bash

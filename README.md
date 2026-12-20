@@ -63,8 +63,67 @@ tccutil reset All <bundle-id>
 
 > 公共注意：直接在 OpenCode.app 的 shell 里访问摄像头会被系统拒绝——OpenCode.app 的 Info.plist 没有 `NSCameraUsageDescription`。需要相机的程序要自己打包成带该字段的 `.app`，或从 Terminal.app 启动。
 
+## 文字国际化规范（通用）
+
+默认语言是简体中文。面向用户的文案（界面、弹窗、日志、命令行帮助与报错）一律按下面规范处理，后续新增或修改工程都照此执行；`app-installer` 是原生应用的参照实现。
+
+### 所有工程必须遵守
+
+- **不硬编码用户可见文案**：所有文案从文案资源按 key 取，代码里只保留中文默认值，作为缺 key 或缺翻译时的回退。
+- **默认中文**：缺 key 或缺某语言翻译时回退到简体中文，不能显示空白或 key 本身。
+- **带变量的句子不拼接语序**：用位置参数（如 `%1$@`、`%2$d` 或各语言库的等价写法），交给格式化函数按当前语言组装。
+- **逻辑判断不依赖翻译后的文本**：状态、错误类型用枚举或错误码判断，不能拿显示文案做比较。
+- **技术标识符不翻译**：`app.json`、字段名、`--build` / `--list` 等命令行参数、`setup` / `ready`、`codesign`、Bundle ID、路径、代码里的 key 名。
+- **日期、数字、文件大小、度量**：用系统或库的本地化格式化能力，不手拼单位。
+- **布局留伸缩余量**：不写死文字宽度或高度，译文变长时允许控件伸展、换行或截断。
+- **新增语言只加文案资源**，不改业务代码；增删改 key 时同步更新全部语言文件。
+
+### 原生 macOS 应用（Swift / AppKit / SwiftUI）参照实现
+
+参照 `app-installer/`（`Resources/` + `Sources/AppInstaller.swift` + `scripts/build.sh`）：
+
+- 文案资源放在项目目录的 `Resources/<语言>.lproj/` 下（如 `zh-Hans.lproj`、`en.lproj`）：
+  `Localizable.strings` 放界面/状态/报错/命令行文案，`InfoPlist.strings` 放应用显示名 `CFBundleDisplayName`。
+- key 用小写点分、按模块加前缀（如 `window.title`、`button.buildAndInstall`、`error.noManifest`、`status.notBuilt`、`cli.usage.help`）；`.strings` 内按注释分组，`zh-Hans` 的值与代码里的中文默认值保持一致。
+- 代码用统一的取文案函数，缺失时回退中文：
+
+  ```swift
+  func L(_ key: String, _ fallback: String) -> String {
+      Bundle.main.localizedString(forKey: key, value: fallback, table: nil)
+  }
+  ```
+
+  带位置参数的文案再用 `String(format:locale:arguments:)` 包一层（见 `AppInstaller.swift` 里的 `LF`）。
+- 用 `swiftc` 直接构建、没有 Xcode 工程时，构建脚本必须把 `Resources/*.lproj` 拷进 `.app/Contents/Resources/`，拷贝前用 `plutil -lint` 校验每个 `.strings`（有 Xcode 工程时由 String Catalog 生成，同样要保证资源进入 `.app`）。
+- Info.plist 必须声明 `CFBundleDevelopmentRegion = zh-Hans` 和 `CFBundleLocalizations`（列出全部语言）；`CFBundleDisplayName` 在 plist 里写中文默认值，其他语言由 `InfoPlist.strings` 覆盖。
+- 改完文案要重新构建应用；`.app` 是构建产物，不直接手改里面的 `.strings`。
+
+### 其他技术栈自选方式
+
+满足上面的原则即可，实现方式按各自技术栈选，并在该项目的 `README.md` 里写明用的是哪一种：
+
+| 类型 | 可选做法 |
+|---|---|
+| Python 桌面程序（tkinter / PyQt 等） | 按语言拆分的字典表，或 `gettext` + `.po` / `.mo` |
+| Python 命令行工具 | `argparse` 帮助文本和输出走同一套字典 / `gettext` |
+| Web / Electron | `i18next` 等库 + 按语言拆分的 JSON 文案文件 |
+| 纯命令行小工具（无界面） | 可只输出中文，不强制多语言；报错格式和命令行参数名仍按“技术标识符不翻译”处理 |
+
+### 自检
+
+- 用中文、英文（或新增语言）各启动一次，确认界面、弹窗、日志、命令行输出都已切换；未翻译的语言（如系统语言是法语）应回退中文。
+- 终端里可临时切换语言验证：
+
+  ```bash
+  ./AppInstaller.app/Contents/MacOS/AppInstaller -AppleLanguages '(en)' --help
+  ./AppInstaller.app/Contents/MacOS/AppInstaller -AppleLanguages '(fr)' --help   # 未翻译语言回退中文
+  ```
+
+- `.strings` 过了 `plutil -lint` 且已打进 `.app/Contents/Resources/<语言>.lproj/`。
+
 ## 约定
 
+- 面向用户的文案按上面的「文字国际化规范」处理。
 - 每个子项目目录里放自己的 `README.md`、`requirements.txt`、启动脚本；要打包成 `.app` 的项目放一个 `app.json`，不再各写构建脚本。
 - 项目专属内容（安装、用法、调参、权限细节、故障排查）写在各自 README，不写进根 README。
 - 虚拟环境 `.venv/`、构建产物 `.app/`、下载的大模型文件不进 git（见各目录 `.gitignore`）；根目录的 `AppInstaller.app/` 和 `apps/` 也不进 git。

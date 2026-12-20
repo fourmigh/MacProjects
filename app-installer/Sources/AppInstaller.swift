@@ -1,6 +1,18 @@
 import Cocoa
 import CryptoKit
 
+// MARK: - 本地化
+
+/// 取本地化文案；key 缺失时回退到代码里的中文默认值。
+func L(_ key: String, _ fallback: String) -> String {
+    Bundle.main.localizedString(forKey: key, value: fallback, table: nil)
+}
+
+/// 取带位置参数（%1$@、%2$d 等）的本地化文案，并按当前语言格式化。
+func LF(_ key: String, _ fallback: String, _ arguments: CVarArg...) -> String {
+    String(format: L(key, fallback), locale: Locale.current, arguments: arguments)
+}
+
 // MARK: - app.json 模型
 
 enum PlistValue: Codable {
@@ -20,7 +32,10 @@ enum PlistValue: Codable {
         } else if let value = try? container.decode(String.self) {
             self = .string(value)
         } else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "不支持的 Info.plist 值类型")
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: L("error.unsupportedPlistType", "不支持的 Info.plist 值类型")
+            )
         }
     }
 
@@ -61,10 +76,17 @@ struct AppManifest: Codable {
 // MARK: - 错误与工具
 
 struct BuildError: LocalizedError {
+    enum Kind: Equatable {
+        case missingManifest
+        case other
+    }
+
+    let kind: Kind
     let message: String
 
-    init(_ message: String) {
+    init(_ message: String, kind: Kind = .other) {
         self.message = message
+        self.kind = kind
     }
 
     var errorDescription: String? { message }
@@ -212,13 +234,16 @@ enum AppBuilder {
     static func readManifest(projectURL: URL) throws -> AppManifest {
         let manifestURL = projectURL.appendingPathComponent("app.json")
         guard FileManager.default.fileExists(atPath: manifestURL.path) else {
-            throw BuildError("目录里没有 app.json：\(projectURL.path)")
+            throw BuildError(
+                LF("error.noManifest", "目录里没有 app.json：%1$@", projectURL.path),
+                kind: .missingManifest
+            )
         }
         do {
             let data = try Data(contentsOf: manifestURL)
             return try JSONDecoder().decode(AppManifest.self, from: data)
         } catch {
-            throw BuildError("app.json 解析失败：\(error.localizedDescription)")
+            throw BuildError(LF("error.manifestParse", "app.json 解析失败：%1$@", error.localizedDescription))
         }
     }
 
@@ -230,31 +255,35 @@ enum AppBuilder {
                   !value.hasPrefix("."),
                   !value.contains("/"),
                   !value.contains(":") else {
-                throw BuildError("app.json 的 \(field) 不合法：\(value)")
+                throw BuildError(LF("error.invalidField", "app.json 的 %1$@ 不合法：%2$@", field, value))
             }
         }
         try checkName(manifest.appName, field: "appName")
         let executable = manifest.executable ?? manifest.appName
         try checkName(executable, field: "executable")
         guard !manifest.bundleId.isEmpty, !manifest.bundleId.contains(where: { $0.isWhitespace }) else {
-            throw BuildError("app.json 的 bundleId 不合法：\(manifest.bundleId)")
+            throw BuildError(LF("error.invalidBundleId", "app.json 的 bundleId 不合法：%1$@", manifest.bundleId))
         }
         guard let firstEntry = manifest.entry.first, !firstEntry.isEmpty else {
-            throw BuildError("app.json 缺少 entry")
+            throw BuildError(L("error.missingEntry", "app.json 缺少 entry"))
         }
         for key in (manifest.env ?? [:]).keys {
             guard isValidEnvName(key) else {
-                throw BuildError("app.json 的 env 变量名不合法：\(key)")
+                throw BuildError(LF("error.invalidEnvName", "app.json 的 env 变量名不合法：%1$@", key))
             }
         }
         for path in manifest.ready ?? [] {
             guard !path.isEmpty, !path.hasPrefix("/") else {
-                throw BuildError("app.json 的 ready 路径必须是项目内相对路径：\(path)")
+                throw BuildError(
+                    LF("error.readyPathNotRelative", "app.json 的 ready 路径必须是项目内相对路径：%1$@", path)
+                )
             }
         }
         for script in manifest.setup ?? [] {
             guard !script.isEmpty, !script.hasPrefix("/") else {
-                throw BuildError("app.json 的 setup 路径必须是项目内相对路径：\(script)")
+                throw BuildError(
+                    LF("error.setupPathNotRelative", "app.json 的 setup 路径必须是项目内相对路径：%1$@", script)
+                )
             }
         }
     }
@@ -293,7 +322,7 @@ enum AppBuilder {
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
         guard !running.isEmpty else { return }
         for app in running {
-            log("==> 退出正在运行的 \(app.localizedName ?? bundleId)\n")
+            log(LF("log.terminatingRunning", "==> 退出正在运行的 %1$@\n", app.localizedName ?? bundleId))
             app.terminate()
         }
         let deadline = Date().addingTimeInterval(2.0)
@@ -315,7 +344,7 @@ enum AppBuilder {
         let projectURL = projectURL.standardizedFileURL
         var isDirectory: ObjCBool = false
         guard fm.fileExists(atPath: projectURL.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            throw BuildError("项目目录不存在：\(projectURL.path)")
+            throw BuildError(LF("error.projectNotFound", "项目目录不存在：%1$@", projectURL.path))
         }
 
         let manifest = try readManifest(projectURL: projectURL)
@@ -331,15 +360,21 @@ enum AppBuilder {
         }
         if !missingBefore.isEmpty {
             guard let setupScripts = manifest.setup, !setupScripts.isEmpty else {
-                throw BuildError("缺少运行环境：\(missingBefore.joined(separator: ", "))，且 app.json 没有配置 setup")
+                throw BuildError(
+                    LF(
+                        "error.missingEnvironment",
+                        "缺少运行环境：%1$@，且 app.json 没有配置 setup",
+                        missingBefore.joined(separator: ", ")
+                    )
+                )
             }
-            status("准备环境…")
+            status(L("status.preparingEnvironment", "准备环境…"))
             for script in setupScripts {
                 let scriptURL = projectURL.appendingPathComponent(script)
                 guard fm.fileExists(atPath: scriptURL.path) else {
-                    throw BuildError("setup 脚本不存在：\(script)")
+                    throw BuildError(LF("error.setupScriptNotFound", "setup 脚本不存在：%1$@", script))
                 }
-                log("==> 运行 \(script)\n")
+                log(LF("log.runningSetup", "==> 运行 %1$@\n", script))
                 let result = try ProcessRunner.run(
                     executable: "/bin/bash",
                     arguments: [scriptURL.path],
@@ -347,20 +382,24 @@ enum AppBuilder {
                     log: log
                 )
                 guard result.status == 0 else {
-                    throw BuildError("\(script) 执行失败（退出码 \(result.status)）")
+                    throw BuildError(
+                        LF("error.setupScriptFailed", "%1$@ 执行失败（退出码 %2$d）", script, result.status)
+                    )
                 }
             }
             let missingAfter = readyPaths.filter {
                 !fm.fileExists(atPath: projectURL.appendingPathComponent($0).path)
             }
             if !missingAfter.isEmpty {
-                throw BuildError("setup 完成后仍缺少：\(missingAfter.joined(separator: ", "))")
+                throw BuildError(
+                    LF("error.setupIncomplete", "setup 完成后仍缺少：%1$@", missingAfter.joined(separator: ", "))
+                )
             }
         }
 
         let appName = manifest.appName
         let executable = manifest.executable ?? manifest.appName
-        status("生成 \(appName).app…")
+        status(LF("status.generatingApp", "生成 %1$@.app…", appName))
 
         let stagingURL = appsDir.appendingPathComponent(".\(appName).app.building-\(UUID().uuidString.prefix(8))")
         let finalURL = appsDir.appendingPathComponent("\(appName).app")
@@ -413,7 +452,7 @@ enum AppBuilder {
         let buildInfoData = try encoder.encode(buildInfo)
         try buildInfoData.write(to: resourcesURL.appendingPathComponent("build-info.json"))
 
-        status("签名 \(appName).app…")
+        status(LF("status.signingApp", "签名 %1$@.app…", appName))
         let signResult = try ProcessRunner.run(
             executable: "/usr/bin/codesign",
             arguments: ["--force", "--sign", "-", "--identifier", manifest.bundleId, stagingURL.path],
@@ -421,7 +460,13 @@ enum AppBuilder {
             log: log
         )
         guard signResult.status == 0 else {
-            throw BuildError("codesign 失败：\(signResult.output.trimmingCharacters(in: .whitespacesAndNewlines))")
+            throw BuildError(
+                LF(
+                    "error.codesignFailed",
+                    "codesign 失败：%1$@",
+                    signResult.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+            )
         }
         let verifyResult = try ProcessRunner.run(
             executable: "/usr/bin/codesign",
@@ -430,12 +475,18 @@ enum AppBuilder {
             log: log
         )
         guard verifyResult.status == 0 else {
-            throw BuildError("签名校验失败：\(verifyResult.output.trimmingCharacters(in: .whitespacesAndNewlines))")
+            throw BuildError(
+                LF(
+                    "error.verifyFailed",
+                    "签名校验失败：%1$@",
+                    verifyResult.output.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+            )
         }
 
         terminateRunningApp(bundleId: manifest.bundleId, log: log)
 
-        status("写入 apps/…")
+        status(L("status.writingApps", "写入 apps/…"))
         if fm.fileExists(atPath: finalURL.path) {
             let backupURL = appsDir.appendingPathComponent(".\(appName).app.old-\(UUID().uuidString.prefix(8))")
             try fm.moveItem(at: finalURL, to: backupURL)
@@ -450,8 +501,8 @@ enum AppBuilder {
             try fm.moveItem(at: stagingURL, to: finalURL)
         }
 
-        log("已生成 \(finalURL.path)\n")
-        status("完成")
+        log(LF("log.generated", "已生成 %1$@\n", finalURL.path))
+        status(L("status.done", "完成"))
         return finalURL
     }
 }
@@ -459,9 +510,27 @@ enum AppBuilder {
 // MARK: - 项目文件夹扫描与版本比较
 
 struct ProjectItem {
+    enum BuildReason {
+        case notBuilt
+        case needsRebuild
+        case sourceNewer
+
+        var text: String {
+            switch self {
+            case .notBuilt:
+                return L("status.notBuilt", "尚未构建")
+            case .needsRebuild:
+                return L("status.needsRebuild", "需要重新构建")
+            case .sourceNewer:
+                return L("status.sourceNewer", "代码比 App 新")
+            }
+        }
+    }
+
     enum State {
-        case noManifest(String)
-        case needsBuild(String)
+        /// message 为具体原因；missing 表示纯粹是目录里没有 app.json（而非格式有误）
+        case noManifest(message: String, missing: Bool)
+        case needsBuild(BuildReason)
         case upToDate
     }
 
@@ -478,23 +547,25 @@ struct ProjectItem {
 
     var statusText: String {
         switch state {
-        case .noManifest(let message):
-            return message.contains("没有 app.json") ? "未配置 app.json" : "app.json 有误"
+        case .noManifest(_, let missing):
+            return missing
+                ? L("status.noManifest", "未配置 app.json")
+                : L("status.invalidManifest", "app.json 有误")
         case .needsBuild(let reason):
-            return reason
+            return reason.text
         case .upToDate:
-            return "App 已是最新"
+            return L("status.upToDate", "App 已是最新")
         }
     }
 
     var detailStatusText: String {
         switch state {
-        case .noManifest(let message):
+        case .noManifest(let message, _):
             return message
         case .needsBuild(let reason):
-            return reason
+            return reason.text
         case .upToDate:
-            return "代码与 App 一致，可以直接打开"
+            return L("status.upToDateDetail", "代码与 App 一致，可以直接打开")
         }
     }
 }
@@ -535,7 +606,7 @@ private func makeProjectItem(folderURL: URL, repoRoot: URL) -> ProjectItem {
                 folderURL: folder,
                 manifest: manifest,
                 appURL: appURL,
-                state: .needsBuild("尚未构建")
+                state: .needsBuild(.notBuilt)
             )
         }
         let buildInfoURL = appURL.appendingPathComponent("Contents/Resources/build-info.json")
@@ -546,7 +617,7 @@ private func makeProjectItem(folderURL: URL, repoRoot: URL) -> ProjectItem {
                 folderURL: folder,
                 manifest: manifest,
                 appURL: appURL,
-                state: .needsBuild("需要重新构建")
+                state: .needsBuild(.needsRebuild)
             )
         }
         let currentFingerprint = computeSourceFingerprint(projectURL: folder)
@@ -559,7 +630,7 @@ private func makeProjectItem(folderURL: URL, repoRoot: URL) -> ProjectItem {
                 folderURL: folder,
                 manifest: manifest,
                 appURL: appURL,
-                state: .needsBuild("代码比 App 新")
+                state: .needsBuild(.sourceNewer)
             )
         }
         return ProjectItem(
@@ -570,12 +641,13 @@ private func makeProjectItem(folderURL: URL, repoRoot: URL) -> ProjectItem {
             state: .upToDate
         )
     } catch {
+        let missingManifest = (error as? BuildError)?.kind == .missingManifest
         return ProjectItem(
             folderName: folderName,
             folderURL: folder,
             manifest: nil,
             appURL: nil,
-            state: .noManifest(error.localizedDescription)
+            state: .noManifest(message: error.localizedDescription, missing: missingManifest)
         )
     }
 }
@@ -604,13 +676,13 @@ func detectRepoRoot() -> URL {
 // MARK: - 命令行模式
 
 func printUsage() {
-    let text = """
-    用法：
-      AppInstaller                               打开图形界面
-      AppInstaller --build <项目目录> [--install]  检查环境、构建并安装到 apps/（--install 为兼容保留，可省略）
-      AppInstaller --list                        列出根目录项目文件夹及构建状态
-      AppInstaller --help                        显示帮助
-    """
+    let text = [
+        L("cli.usage.header", "用法："),
+        L("cli.usage.gui", "  AppInstaller                               打开图形界面"),
+        L("cli.usage.build", "  AppInstaller --build <项目目录> [--install]  检查环境、构建并安装到 apps/（--install 为兼容保留，可省略）"),
+        L("cli.usage.list", "  AppInstaller --list                        列出根目录项目文件夹及构建状态"),
+        L("cli.usage.help", "  AppInstaller --help                        显示帮助")
+    ].joined(separator: "\n")
     print(text)
 }
 
@@ -622,7 +694,7 @@ func runCLIIfNeeded() -> Bool {
     }
     if let index = args.firstIndex(of: "--build") {
         guard index + 1 < args.count else {
-            fputs("错误：--build 需要一个项目目录\n", stderr)
+            fputs(L("cli.error.buildNeedsPath", "错误：--build 需要一个项目目录\n"), stderr)
             exit(2)
         }
         let rawPath = args[index + 1]
@@ -640,17 +712,17 @@ func runCLIIfNeeded() -> Bool {
                     FileHandle.standardOutput.write(Data("==> \(text)\n".utf8))
                 }
             )
-            FileHandle.standardOutput.write(Data("完成：\(installed.path)\n".utf8))
+            FileHandle.standardOutput.write(Data(LF("cli.installDone", "完成：%1$@\n", installed.path).utf8))
             exit(0)
         } catch {
-            fputs("错误：\(error.localizedDescription)\n", stderr)
+            fputs(LF("cli.error.line", "错误：%1$@\n", error.localizedDescription), stderr)
             exit(1)
         }
     }
     if args.contains("--list") {
         let projects = scanProjects(repoRoot: detectRepoRoot())
         if projects.isEmpty {
-            print("根目录没有项目文件夹")
+            print(L("cli.noProjects", "根目录没有项目文件夹"))
         } else {
             for project in projects {
                 let appName = project.manifest?.appName ?? "-"
@@ -710,7 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var window: NSWindow!
     private let tableView = NSTableView()
     private let logView = NSTextView()
-    private let detailTitleLabel = NSTextField(labelWithString: "选择左侧文件夹")
+    private let detailTitleLabel = NSTextField(labelWithString: L("gui.selectFolderTitle", "选择左侧文件夹"))
     private let detailMetaLabel = NSTextField(labelWithString: "")
     private let detailPathLabel = NSTextField(labelWithString: "")
     private let detailStatusLabel = NSTextField(labelWithString: "")
@@ -738,13 +810,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenu.addItem(
-            withTitle: "关于应用安装器",
+            withTitle: L("menu.about", "关于应用安装器"),
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: ""
         )
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "退出应用安装器",
+            withTitle: L("menu.quit", "退出应用安装器"),
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
@@ -766,7 +838,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             backing: .buffered,
             defer: false
         )
-        window.title = "MacProjects 应用安装器"
+        window.title = L("window.title", "MacProjects 应用安装器")
         window.minSize = NSSize(width: 700, height: 500)
         window.isReleasedWhenClosed = false
         window.center()
@@ -807,12 +879,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             leftStack.bottomAnchor.constraint(equalTo: leftPane.bottomAnchor)
         ])
 
-        let listHeading = NSTextField(labelWithString: "项目文件夹")
+        let listHeading = NSTextField(labelWithString: L("list.heading", "项目文件夹"))
         listHeading.font = .boldSystemFont(ofSize: 13)
         leftStack.addArrangedSubview(listHeading)
 
         let tableColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("project"))
-        tableColumn.title = "文件夹"
+        tableColumn.title = L("table.folderColumn", "文件夹")
         tableColumn.resizingMask = .autoresizingMask
         tableView.addTableColumn(tableColumn)
         tableView.headerView = nil
@@ -831,7 +903,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         leftStack.addArrangedSubview(tableScroll)
         tableScroll.widthAnchor.constraint(equalTo: leftStack.widthAnchor).isActive = true
 
-        configureButton(refreshButton, title: "刷新列表", action: #selector(refreshProjects(_:)))
+        configureButton(refreshButton, title: L("button.refresh", "刷新列表"), action: #selector(refreshProjects(_:)))
         leftStack.addArrangedSubview(refreshButton)
 
         // 右侧：选中项目详情 + 主按钮 + 日志
@@ -878,7 +950,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         rightStack.addArrangedSubview(detailStatusLabel)
         detailStatusLabel.widthAnchor.constraint(equalTo: rightStack.widthAnchor).isActive = true
 
-        configureButton(primaryButton, title: "构建并安装", action: #selector(primaryAction(_:)))
+        configureButton(primaryButton, title: L("button.buildAndInstall", "构建并安装"), action: #selector(primaryAction(_:)))
         primaryButton.controlSize = .large
         primaryButton.font = .systemFont(ofSize: 14, weight: .medium)
         primaryButton.translatesAutoresizingMaskIntoConstraints = false
@@ -888,7 +960,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             primaryButton.heightAnchor.constraint(equalToConstant: 34)
         ])
 
-        let logHeading = NSTextField(labelWithString: "构建日志")
+        let logHeading = NSTextField(labelWithString: L("gui.buildLogHeading", "构建日志"))
         logHeading.font = .systemFont(ofSize: 12, weight: .semibold)
         logHeading.textColor = .secondaryLabelColor
         rightStack.addArrangedSubview(logHeading)
@@ -948,10 +1020,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         refreshButton.isEnabled = !isBusy
         tableView.isEnabled = !isBusy
         guard let project = selectedProject() else {
-            detailTitleLabel.stringValue = "选择左侧文件夹"
+            detailTitleLabel.stringValue = L("gui.selectFolderTitle", "选择左侧文件夹")
             detailMetaLabel.stringValue = ""
             detailPathLabel.stringValue = ""
-            detailStatusLabel.stringValue = "根目录下的项目文件夹会列在左侧"
+            detailStatusLabel.stringValue = L("gui.noSelectionHint", "根目录下的项目文件夹会列在左侧")
             detailStatusLabel.textColor = .secondaryLabelColor
             primaryButton.isHidden = true
             primaryButton.isEnabled = false
@@ -961,23 +1033,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         if let manifest = project.manifest {
             detailMetaLabel.stringValue = "\(manifest.appName)  ·  \(manifest.bundleId)"
         } else {
-            detailMetaLabel.stringValue = "未配置 app.json"
+            detailMetaLabel.stringValue = L("status.noManifest", "未配置 app.json")
         }
         detailPathLabel.stringValue = project.folderURL.path
         detailStatusLabel.stringValue = project.detailStatusText
         switch project.state {
-        case .noManifest:
+        case .noManifest(_, let missing):
             primaryButton.isHidden = true
             primaryButton.isEnabled = false
-            detailStatusLabel.textColor = project.statusText == "未配置 app.json" ? .secondaryLabelColor : .systemRed
+            detailStatusLabel.textColor = missing ? .secondaryLabelColor : .systemRed
         case .needsBuild:
             primaryButton.isHidden = false
-            primaryButton.title = "构建并安装"
+            primaryButton.title = L("button.buildAndInstall", "构建并安装")
             primaryButton.isEnabled = !isBusy
             detailStatusLabel.textColor = .systemOrange
         case .upToDate:
             primaryButton.isHidden = false
-            primaryButton.title = "打开"
+            primaryButton.title = L("button.open", "打开")
             primaryButton.isEnabled = !isBusy
             detailStatusLabel.textColor = .systemGreen
         }
@@ -1021,7 +1093,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         let folderName = project.folderName
         let projectURL = project.folderURL
         updateDetail()
-        detailStatusLabel.stringValue = "开始构建…"
+        detailStatusLabel.stringValue = L("gui.buildStarting", "开始构建…")
         detailStatusLabel.textColor = .secondaryLabelColor
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -1050,15 +1122,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                 DispatchQueue.main.async {
                     guard let self = self else { return }
                     self.isBusy = false
-                    self.appendLog("\n错误：\(message)\n")
+                    self.appendLog(LF("log.errorLine", "\n错误：%1$@\n", message))
                     self.reloadProjects(selectingFolderName: folderName)
-                    self.detailStatusLabel.stringValue = "构建失败：\(message)"
+                    self.detailStatusLabel.stringValue = LF("gui.buildFailedStatus", "构建失败：%1$@", message)
                     self.detailStatusLabel.textColor = .systemRed
                     let alert = NSAlert()
                     alert.alertStyle = .warning
-                    alert.messageText = "构建或安装失败"
+                    alert.messageText = L("alert.buildFailedTitle", "构建或安装失败")
                     alert.informativeText = message
-                    alert.addButton(withTitle: "好")
+                    alert.addButton(withTitle: L("alert.ok", "好"))
                     alert.runModal()
                 }
             }

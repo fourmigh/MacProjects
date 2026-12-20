@@ -7,6 +7,7 @@ REPO="$(cd "$HERE/.." && pwd)"
 APP="$REPO/AppInstaller.app"
 STAGE="$REPO/.AppInstaller.app.build.$$"
 SRC="$HERE/Sources/AppInstaller.swift"
+RESOURCES="$HERE/Resources"
 BUNDLE_ID="com.caojun.appinstaller"
 
 cleanup() {
@@ -26,6 +27,21 @@ mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 /usr/bin/swiftc -O -swift-version 5 -framework AppKit \
     -o "$STAGE/Contents/MacOS/AppInstaller" "$SRC"
 
+# 本地化资源：每个 <语言>.lproj 先校验 .strings 格式，再原样拷进 Contents/Resources/
+if [ -d "$RESOURCES" ]; then
+    for lproj in "$RESOURCES"/*.lproj; do
+        [ -d "$lproj" ] || continue
+        for strings in "$lproj"/*.strings; do
+            [ -f "$strings" ] || continue
+            if ! /usr/bin/plutil -lint "$strings" >/dev/null; then
+                echo "本地化文件格式有误：$strings" >&2
+                exit 1
+            fi
+        done
+        /bin/cp -R "$lproj" "$STAGE/Contents/Resources/"
+    done
+fi
+
 cat > "$STAGE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -33,6 +49,12 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
 <dict>
     <key>CFBundleName</key>            <string>AppInstaller</string>
     <key>CFBundleDisplayName</key>     <string>应用安装器</string>
+    <key>CFBundleDevelopmentRegion</key> <string>zh-Hans</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>zh-Hans</string>
+        <string>en</string>
+    </array>
     <key>CFBundleIdentifier</key>      <string>${BUNDLE_ID}</string>
     <key>CFBundleExecutable</key>      <string>AppInstaller</string>
     <key>CFBundlePackageType</key>     <string>APPL</string>
