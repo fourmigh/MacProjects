@@ -1,0 +1,167 @@
+/* WebFilm localization (English).
+   Keep in sync with zh-Hans.lproj/Localizable.strings when adding or changing strings. */
+
+/* Common */
+"app.displayName" = "WebFilm";
+"common.cancel" = "Cancel";
+"common.confirm" = "OK";
+
+/* Top bar and bottom navigation */
+"topbar.back" = "Back";
+"topbar.search" = "Search";
+"topbar.reload" = "Reload";
+"topbar.lines" = "Video Sources";
+"nav.home" = "Home";
+"nav.search" = "Search";
+"nav.mine" = "Me";
+
+/* Search */
+"search.subtitle" = "Enter a title or actor to search videos";
+"search.placeholder" = "Title or actor";
+"search.action" = "Search";
+"search.dialog.title" = "Search Videos";
+
+/* Video sources */
+"lines.title" = "Video Sources";
+"lines.subtitle" = "Pick an episode, then choose how to play it.";
+"lines.current" = "Current";
+"lines.default" = "Default source";
+"lines.download" = "Download";
+"lines.unnamed" = "Episode %1$d";
+
+/* Me - History */
+"history.title" = "Watch History";
+"history.empty" = "No watch history yet";
+"history.clear" = "Clear History";
+"history.clear.confirm" = "Clear all watch history?";
+"history.delete" = "Delete";
+"history.delete.confirm" = "Delete this entry?";
+"history.download" = "Download";
+"history.pause" = "Pause Download";
+"history.resume" = "Resume Download";
+"history.removeDownload" = "Remove Download";
+"history.invalidSource" = "Source unavailable";
+"history.downloaded" = "Downloaded";
+"history.downloading" = "Downloading";
+"history.paused" = "Paused";
+"history.failed" = "Download failed";
+"history.playInWeb" = "Play in App";
+"history.playInternal" = "Built-in Player";
+"history.playExternal" = "External Player";
+"history.copyLink" = "Copy Link";
+
+/* Me - Navigation */
+"mine.section.history" = "History";
+"mine.section.nav" = "Sections";
+"mine.section.settings" = "Settings";
+"nav.panel.alphaTitle" = "Overlay Opacity";
+"nav.panel.alphaValue" = "%1$d%%";
+"nav.panel.alphaDesc" = "Controls the background opacity of overlays such as the bottom navigation bar and player title bar; 0% is fully transparent, 100% is opaque.";
+"nav.panel.countNormal" = "Up to %1$d shown, %2$d selected. Check to show, use the arrows to reorder.";
+"nav.panel.countOver" = "Up to %1$d shown, %2$d selected; extra items will be hidden.";
+"nav.panel.empty" = "No sections loaded yet. Wait for the page to finish loading.";
+"nav.panel.moveUp" = "Move Up";
+"nav.panel.moveDown" = "Move Down";
+
+/* Me - Settings */
+"settings.domain.title" = "Site Domain";
+"settings.domain.desc" = "Change this if the site moves to a new domain. Category paths follow the original site; sites with a different template may not work.";
+"settings.save" = "Save";
+"settings.domain.reset" = "Restore Default";
+"settings.player.title" = "Player";
+"settings.player.desc" = "When the default player is not In-App, episode and source clicks are handed directly to the selected player.";
+"settings.player.web" = "In-App (Web)";
+"settings.player.internal" = "Built-in Player";
+"settings.player.external" = "External Player";
+"settings.gesture.title" = "Player Gestures";
+"settings.gesture.desc" = "Two-finger vertical swipe on the trackpad while playing: left half adjusts picture brightness (in-player dimming only), right half adjusts player volume (remembered, system volume untouched).";
+"settings.gesture.brightness" = "Left half swipes to adjust brightness";
+"settings.gesture.volume" = "Right half swipes to adjust volume";
+"settings.gesture.seek" = "Horizontal swipe to seek";
+"settings.gesture.doubleTap" = "Trackpad double-tap play/pause";
+"settings.autoDownload.title" = "Auto-Download on Wi-Fi";
+"settings.autoDownload.desc" = "Automatically downloads the current and next episode of each title in history; for movie series, only the current and next movie in release order.";
+"settings.accent.title" = "Accent Color";
+"settings.accent.desc" = "Updates the app accent color, bottom navigation highlight, and player progress bar.";
+"settings.adBlock.title" = "Ad Blocking";
+"settings.adBlock.desc" = "Hides ad slots and ad styles without affecting the player";
+"settings.tmdb.title" = "TMDb API Key";
+"settings.tmdb.desc" = "Used for automatic movie series grouping, stored in the system Keychain.";
+"settings.tmdb.placeholder" = "32-character API key";
+"settings.webCache.title" = "Web Cache";
+"settings.webCache.desc" = "Pages and images are cached locally; use Reload in the top bar to fetch them again.";
+"settings.webCache.used" = "Used: %1$@";
+"settings.videoCache.title" = "Video Cache";
+"settings.videoCache.desc" = "Video cache shared by playback and downloads. It is not cleaned automatically; clear it manually when needed.";
+"settings.videoCache.used" = "Used: %1$@";
+"settings.cache.calculating" = "Calculating…";
+"settings.cache.none" = "No cache";
+"settings.clear.action" = "Clear";
+"settings.clearWeb.title" = "Clear Web Cache";
+"settings.clearWeb.message" = "Delete page and image cache? Pages will need to be downloaded again.";
+"settings.clearVideo.title" = "Clear Video Cache";
+"settings.clearVideo.message" = "Delete all video cache and download tasks?";
+"settings.about.title" = "About";
+"settings.about.version" = "WebFilm 1.0";
+"settings.about.desc" = "This app is only a web wrapper and does not modify video resources. Video cache from playback and downloads is stored locally and can be cleared above. Video content is provided by the site and copyright belongs to its rightful owners.";
+
+/* Accent names */
+"accent.blue" = "Blue";
+"accent.purple" = "Purple";
+"accent.green" = "Green";
+"accent.orange" = "Orange";
+"accent.pink" = "Pink";
+"accent.red" = "Red";
+"accent.teal" = "Teal";
+
+/* Toasts */
+"toast.adBlockOn" = "Ad blocking enabled";
+"toast.adBlockOff" = "Ad blocking disabled";
+"toast.blockedExternal" = "Blocked external navigation";
+"toast.blockedPopup" = "Blocked pop-up window";
+"toast.downloadBlocked" = "Blocked file download";
+"toast.domainChanged" = "Domain changed";
+"toast.domainReset" = "Default domain restored";
+"toast.downloadAdded" = "Added to downloads";
+"toast.episodeNoVideo" = "This episode has no video URL yet. Play it once first.";
+"toast.invalidDomain" = "Invalid domain format";
+"toast.linkCopied" = "Video link copied";
+"toast.loadFailed" = "Failed to load page: %1$@";
+"toast.navLimit" = "At most %1$d sections can be shown";
+"toast.needPlayPage" = "Use this on a play page";
+"toast.noExternalPlayer" = "No app found to play m3u8; link copied";
+"toast.noLines" = "No video URL parsed yet, try again in a moment";
+"toast.noSource" = "No available source";
+"toast.noVideoUrl" = "This entry has no video URL yet. Play it in the app once first.";
+"toast.noVideoUrlShort" = "This entry has no video URL yet";
+"toast.saveFailed" = "Failed to save. Check Keychain permissions.";
+"toast.saved" = "Saved";
+"toast.webCacheCleared" = "Web cache cleared";
+
+/* PlayerKit player */
+"player.status.preparing" = "Preparing…";
+"player.status.downloading" = "Downloading %1$d%%";
+"player.status.paused" = "Paused";
+"player.status.failed" = "Download failed";
+"player.status.local" = "Local cache";
+"player.episodes" = "Episodes";
+"player.close" = "Close";
+"player.retry" = "Retry";
+"player.volume" = "Volume";
+"player.brightness" = "Brightness";
+"player.fullscreen" = "Full Screen";
+"player.exitFullscreen" = "Exit Full Screen";
+"player.pip" = "Picture in Picture";
+"player.exitPip" = "Exit Picture in Picture";
+"gesture.volume" = "Volume %1$d%%";
+"gesture.brightness" = "Brightness %1$d%%";
+"gesture.seekForward" = "Forward %1$@";
+"gesture.seekBackward" = "Backward %1$@";
+"gesture.play" = "Play";
+"gesture.pause" = "Pause";
+"settings.gesture.title" = "Player Gestures";
+"settings.gesture.desc" = "Two-finger vertical swipe on the trackpad while playing: left half adjusts picture brightness (in-player dimming only), right half adjusts player volume (remembered, system volume untouched).";
+"settings.gesture.brightness" = "Left half swipes to adjust brightness";
+"settings.gesture.volume" = "Right half swipes to adjust volume";
+"player.resumeDownload" = "Resume Download";
+"player.localServerError" = "Failed to start local media server";

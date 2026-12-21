@@ -1,0 +1,108 @@
+# WebFilm（macOS）
+
+Android 版 [`WebFilm`](../../AndroidProjects/WebFilm) 的原生 macOS 移植：SwiftUI + `WKWebView` + `AVPlayer`，
+只用来浏览 **茶杯狐（1cbh.cc）** 网页，隐藏原站顶部导航、公告、广告、页脚和下载推广，只保留影片列表与播放器。
+
+> 仅建议自用。App 只做网页封装和本地缓存/下载，视频内容由站点提供，版权归其合法持有人所有。
+
+## 功能
+
+- **底部栏目动态读取**：从原站导航解析栏目，按栏目名自动匹配 SF Symbols 图标；缓存在 UserDefaults
+- **可配置底部栏**：在「我的 → 栏目」勾选要显示的栏目（最多 8 个）、用上下箭头调整顺序、调整浮层透明度
+  （同时作用于底部导航栏和播放器标题栏）；默认不勾选，一个栏目都没选时主界面显示搜索页
+- **搜索**：没有勾选栏目时显示常驻搜索首页；顶栏搜索按钮随时弹出搜索框，加载站点搜索结果页
+- **精简页面**：注入 CSS/JS 隐藏原站 header、公告条、页脚、广告位、下载推广；`target="_blank"` 改为当前页打开
+- **广告拦截**：用 `WKContentRuleList` 拦截 `ads.min.css`（不拦 `/iyads/js` 等播放器依赖脚本），可在设置开关
+- **观看历史**：每部剧一条记录，展开后按集号显示；当前集有时钟标记；记录上次使用的播放器与 m3u8；
+  第一次打开播放页自动预填当前线路的所有集；进度条同时显示观看进度（实色）和下载进度（浅色）
+- **系列电影自动整合**：电影（默认选集 `0`）在后台用 TMDb 查出系列，再搜索站点上的每部电影并预填 m3u8，
+  整个系列合并成一条历史；源失效或下载失败时自动重新搜索、验证并替换源播放（需配置 TMDb API Key）
+- **内置播放器（AVPlayer）**：在主窗口内全屏覆盖播放（不再新开窗口），系统原生控制栏、选集菜单、0.75x–2x 倍速、
+  自动连播下一集；`Esc` 或关闭按钮返回原网页；播放进度回写观看历史，重新进入自动续播（距结尾 30 秒内从头播放）
+- **音量/亮度记忆与手势**：播放器音量和画面亮度（仅播放器内遮罩，不改系统亮度）会被记住，下次打开自动恢复；
+  顶部栏有音量和亮度滑条；触控板双指上下滑：触控板左半边调亮度、右半边调音量（拿不到触摸位置时回退到鼠标指针位置），
+  双指左右滑快进/快退；触控板双击任意位置暂停/播放；并显示 HUD 提示；可在「我的 → 设置 → 播放器手势」分别开关
+- **默认播放器接管**：默认「内置播放器」；网页里点击线路/集数时宿主接管，隐藏并禁用网页播放器；
+  可选「App 内（网页）」继续用网页播放器，或「外部播放器」交给系统默认处理器
+- **视频下载与本地播放**：自研 HLS 下载器（解析 m3u8、密钥、fMP4 初始化段与分片）和直接媒体文件下载，
+  支持当前集插队、暂停/继续/删除、下载进度展示；打开某集自动创建任务并设为最高优先级，
+  **只通过本机 `127.0.0.1` HTTP 服务播放**：清单提前写入，分片未下完时由本地服务等待后返回，实现「先下载、边下边播」；
+  下载未就绪显示准备中/下载中，失败可重试；直接媒体文件按 Range 本地播放
+- **Wi-Fi 自动下载**：检测到 Wi-Fi 时自动下载历史里每部剧的当前集和下一集（系列按上映顺序）
+- **主题颜色 / 缓存管理**：预设强调色同步到 App 主色与播放控件；显示并二次确认清除网页缓存、视频缓存
+- **站外拦截**：非站点主框架跳转、弹窗、非 http(s) 协议全部拦截；JS alert/confirm 自动确认、prompt 取消
+- **可改域名 / TMDb Key**：在「我的 → 设置」修改站点域名和 TMDb API Key，无需重新打包
+
+## 工程结构
+
+```
+WebFilm/
+├── Package.swift              # 依赖同级 ../PlayerKit、../MovieDb 与 ../KeychainKit
+├── app.json                   # AppInstaller 打包声明
+├── Sources/WebFilm/           # BrowserController、ContentView、MineView、PageInjector 等
+├── Resources/
+│   ├── zh-Hans.lproj/Localizable.strings
+│   └── en.lproj/Localizable.strings
+├── Support/Info.plist         # 链接进可执行文件的 __TEXT,__info_plist（ATS 等）
+└── scripts/setup.sh, run.sh   # 构建脚本与本地调试启动脚本（AppInstaller 直接启动 .build/release/WebFilm）
+```
+
+共享库在仓库根目录同级目录：
+
+- [`../PlayerKit`](../PlayerKit/README.md)：历史、设置、播放器、下载与本地媒体服务；
+- [`../MovieDb`](../MovieDb/README.md)：TMDb 系列解析与缓存；
+- [`../KeychainKit`](../KeychainKit/README.md)：TMDb Key 等敏感数据的 Keychain 读写与迁移。
+
+## 构建与运行
+
+```bash
+# 仓库根目录
+./AppInstaller.app/Contents/MacOS/AppInstaller --build WebFilm
+open apps/WebFilm.app
+```
+
+也可以直接：
+
+```bash
+cd WebFilm
+./scripts/setup.sh          # swift build -c release，并内嵌 Support/Info.plist
+./scripts/run.sh            # 本地调试：源码比二进制新时自动重建后启动
+```
+
+`app.json` 里设置了 `entry: [".build/release/WebFilm"]`、`resources: ["Resources"]`、
+`env.WEBFILM_RESOURCES: "{APP_RESOURCES}"` 和 `alwaysRunSetup: true`，这样 AppInstaller 每次构建都会重跑
+`scripts/setup.sh` 并更新二进制，打包后的 App 自带 `.lproj` 资源。
+
+要求 macOS 13+，只需要 Command Line Tools 自带的 `swift`（无需 Xcode）。
+
+## 本地化
+
+- 文案在 `Resources/<语言>.lproj/Localizable.strings`（`zh-Hans` 默认 + `en`），代码里通过
+  `L(key, fallback)` / `LF(key, fallback, args...)` 读取，缺 key 或缺翻译时回退代码里的中文默认值。
+- AppInstaller 通过 `app.json` 的 `resources: ["Resources"]` 把 `.lproj` 复制进 `apps/WebFilm.app/Contents/Resources/`，
+  启动脚本再把 `WEBFILM_RESOURCES` 指向 `{APP_RESOURCES}`；直接运行二进制时回退到当前目录的 `Resources/`。
+  （macOS 的「文稿」隐私权限会阻止从项目目录读取脚本/资源，所以不能依赖外部路径。）
+- `PlayerKit` 不打包资源，通过 `PlayerStrings.lookup` 复用 WebFilm 的文案表（在 `WebFilmApp.init` 注入）。
+- 临时切换语言：`WEBFILM_RESOURCES="$PWD/Resources" .build/release/WebFilm -AppleLanguages '(en)'`。
+
+## 设置与运行时数据
+
+- 设置用 `UserDefaults`（domain 跟随 `com.caojun.webfilm`）：默认播放器、自动下载、广告拦截、域名、栏目缓存/顺序/勾选、浮层透明度等。
+- TMDb API Key **只保存在系统 Keychain**（service `com.caojun.webfilm.tmdb`，account `tmdb_api_key`），不支持环境变量；
+  旧版本存在 UserDefaults 明文 plist 里的值会在首次启动时自动迁移并删除。
+- 运行时数据在 `~/Library/Application Support/WebFilm/`：`history.json`（与 Android 端历史 JSON 结构兼容）、
+  `downloads/`（下载任务与分片）、系列缓存由 `MovieDb` 写入同目录。
+- TMDb API Key 只读 Keychain 里设置保存的 Key；不写进代码，也不读环境变量。
+
+## 与 Android 版的差异
+
+- 去掉 `traffic` 模块（macOS 没有按 App 统计移动/Wi-Fi 流量的公开 API）。
+- 播放器由 Media3/ExoPlayer 换成系统 `AVPlayer`（`PlayerKit` 内默认播放器仍存为 `media3` 以保持历史兼容）。
+- 「打开即下载 / 只播本地」逻辑与 Android 一致：播放器只读本地缓存服务，不再直接播远端 m3u8；
+  区别是 macOS 上用系统 `AVPlayer` + 本地 HTTP 服务实现边下边播。
+- 内置播放器嵌在主窗口内（Android 是独立 Activity 全屏页），关闭后回到原网页。
+- 外部播放器通过 `NSWorkspace.open` 交给系统默认处理；若默认处理器是浏览器可能无法直接播 m3u8，
+  建议安装 IINA/VLC 并设为 m3u8 默认程序，或使用内置播放器。
+- 栏目排序在 macOS 上用上下箭头按钮代替拖拽手柄；栏目上限固定为 8 个。
+- WebView 无法在 macOS 上清除前进后退栈，切换栏目不会重置返回栈（沿用 Android 的返回逻辑优先级）。
+- 底部导航栏浮层透明度、播放器标题栏透明度共用同一个设置值。

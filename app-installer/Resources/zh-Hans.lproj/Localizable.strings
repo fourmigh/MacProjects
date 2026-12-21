@@ -11,6 +11,8 @@
 "error.invalidEnvName" = "app.json 的 env 变量名不合法：%1$@";
 "error.readyPathNotRelative" = "app.json 的 ready 路径必须是项目内相对路径：%1$@";
 "error.setupPathNotRelative" = "app.json 的 setup 路径必须是项目内相对路径：%1$@";
+"error.resourcePathNotRelative" = "app.json 的 resources 路径必须是项目内相对路径：%1$@";
+"error.resourceNotFound" = "resources 路径不存在：%1$@";
 "error.projectNotFound" = "项目目录不存在：%1$@";
 "error.missingEnvironment" = "缺少运行环境：%1$@，且 app.json 没有配置 setup";
 "error.setupScriptNotFound" = "setup 脚本不存在：%1$@";
@@ -32,6 +34,8 @@
 
 /* 项目状态 */
 "status.noManifest" = "未配置 app.json";
+"status.sharedLibrary" = "共享库";
+"status.sharedLibraryDetail" = "共享 Swift 库，由其他应用通过本地 Swift Package 引用，不需要单独构建。";
 "status.invalidManifest" = "app.json 有误";
 "status.notBuilt" = "尚未构建";
 "status.needsRebuild" = "需要重新构建";

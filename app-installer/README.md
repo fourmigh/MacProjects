@@ -4,6 +4,7 @@
 窗口左边直接列出根目录下的项目文件夹（跳过隐藏目录、`apps/`、`app-installer/` 自身和 `*.app`），选中文件夹后右边显示版本状态和主按钮：
 
 - 没有 `app.json` 的文件夹：显示提示，不提供操作按钮。
+- 没有 `app.json` 但包含 `Package.swift` 的文件夹（共享 Swift Package，如 `PlayerKit/`、`MovieDb/`）：显示「共享库」说明，不提供构建按钮。
 - 还没构建过、缺少构建记录，或源码指纹与 App 不一致（“代码比 App 新”）：显示 **构建并安装**。
 - 代码与 `apps/<AppName>.app` 的构建记录一致：显示 **打开**（双击列表行也可以打开）。
 
@@ -27,6 +28,18 @@ open AppInstaller.app
 - `build.sh` 编译后会用 `plutil -lint` 校验每个 `.strings`，再把 `*.lproj` 拷进 `AppInstaller.app/Contents/Resources/`；改完文案要重新运行 `build.sh`。
 - 代码里用 `L("key", "中文默认值")` 取文案，带变量用 `LF("key", "…%1$@…", 参数)`；新增 key 时同步更新所有语言的 `Localizable.strings`，并保证中文值与代码默认值一致。
 - 临时验证其他语言：`./AppInstaller.app/Contents/MacOS/AppInstaller -AppleLanguages '(en)' --help`（换成 `fr` 可验证回退中文）。
+
+## 本地代码签名证书
+
+本机没有 Apple Developer ID 时，可以创建一张本地自签名代码签名证书（例如 `Caojun Local Code Signing`），
+用来稳定 `codesign` 的 `Identifier` 和证书根指纹，减少重编译后读取 Keychain 时反复弹授权窗。
+证书生成、信任、备份、多应用共用（同一证书 + 每个应用自己的 `--identifier`）以及注意事项见根目录
+[`README.md`](../README.md#本地代码签名证书macos通用) 的「本地代码签名证书」章节。
+
+`app-installer` 自身的打包脚本会优先使用环境变量 `CODESIGN_IDENTITY`，否则自动查找
+`Caojun Local Code Signing`，都没有时回退 ad-hoc 签名。通过 `app.json` 打包的 Swift 应用需要在各自
+`setup` 脚本里签名真正运行的可执行文件（`.build/release/<App>`），因为外层 `.app` 里只是启动脚本；
+WebFilm 的 `scripts/setup.sh` 已经按这个约定实现。切换签名身份后，旧的 Keychain 条目需要删除并重新保存 Key。
 
 ## 命令行模式
 
@@ -72,18 +85,22 @@ open AppInstaller.app
 | `version` / `buildVersion` | 否 | `CFBundleShortVersionString` / `CFBundleVersion`，默认 `0.1.0` / `1` |
 | `minSystemVersion` | 否 | `LSMinimumSystemVersion`，默认 `12.0` |
 | `entry` | 是 | 启动命令数组；第一个元素是项目内相对路径（或绝对路径）的可执行文件，后面是参数 |
-| `env` | 否 | 启动时导出的环境变量；值里的 `{ROOT}` 会替换成项目绝对路径 |
-| `infoPlist` | 否 | 额外写入 `Info.plist` 的键值（字符串/布尔/数字）。关键字段由打包器最后写入，不会被覆盖 |
+| `env` | 否 | 启动时导出的环境变量；值里的 `{ROOT}` 替换成项目绝对路径，`{APP_RESOURCES}` 替换成 App 包内 `Contents/Resources` 路径 |
+| `infoPlist` | 否 | 额外写入 `Info.plist` 的键值（字符串/布尔/数字，以及由它们组成的数组/字典，如 `NSAppTransportSecurity`）。关键字段由打包器最后写入，不会被覆盖 |
+| `resources` | 否 | 项目内相对路径列表；构建时把文件/目录内容复制进 App 包的 `Contents/Resources/`（用于 `.lproj` 等运行时资源）。在 App 内用 `{APP_RESOURCES}` 定位 |
 | `setup` | 否 | 环境不齐时依次执行的脚本（相对项目目录），用 `/bin/bash` 运行；PATH 已补上 Homebrew 路径 |
 | `ready` | 否 | 判断环境是否齐全的相对路径列表；全部存在就跳过 `setup`，有缺失才运行 `setup` 并复查 |
+| `alwaysRunSetup` | 否 | 设为 `true` 时每次构建都先运行 `setup`（用于需要在构建时重新编译二进制的 Swift/Python 项目） |
 
 构建和安装的流程：
 
 1. 校验项目目录和 `app.json` 字段（应用名、Bundle ID、`entry`、`setup`/`ready` 路径等）。
 2. 检查 `ready` 里的文件；有缺失就依次运行 `setup` 脚本（用 `/bin/bash`，PATH 自动补 Homebrew 路径）并复查。
-3. 在 `apps/` 下的隐藏临时目录生成 `Contents/MacOS/<executable>`、`Info.plist`、`PkgInfo`；启动脚本写入项目绝对路径并 `exec` `entry`。
+3. 在 `apps/` 下的隐藏临时目录生成 `Contents/MacOS/<executable>`、`Info.plist`、`PkgInfo`，把 `resources` 列出的内容复制进 `Contents/Resources/`；启动脚本写入项目绝对路径并 `exec` `entry`。
+   `env` 里可以用 `{ROOT}` 和 `{APP_RESOURCES}`（App 包内 `Contents/Resources`）。
 4. 在 `Contents/Resources/build-info.json` 写入构建戳：`sourceFingerprint`（对 `app.json`、代码、脚本、`requirements.txt` 等文件内容做的 SHA-256，
-   排除 `.venv/`、`venv/`、`__pycache__/`、`models/`、`.git/`、隐藏文件、`README*.md`、日志、`.app`）、
+   排除 `.venv/`、`venv/`、`__pycache__/`、`models/`、`.git/`、隐藏文件、`README*.md`、日志、`.app`；
+   Swift 项目通过 `Package.swift` 里的 `.package(path: ...)` 引用的本地共享库也会一并纳入）、
    `projectPath`、`appName`、`bundleId`、`builtAt`。界面用当前源码指纹与它比较来判断“代码比 App 新”；
    没有构建戳的旧 `.app` 会显示“需要重新构建”。
 5. 用 `codesign --force --sign - --identifier <bundleId>` 做 ad-hoc 签名（覆盖构建戳等所有资源）并用 `codesign --verify --deep --strict` 校验。

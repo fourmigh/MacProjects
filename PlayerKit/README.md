@@ -1,0 +1,69 @@
+# PlayerKit（macOS 共享库）
+
+Android 版 [`PlayerKit`](../../AndroidProjects/PlayerKit) 播放器模块的原生 macOS 移植，做成同级独立 Swift Package：
+观看历史、播放器设置、AVPlayer 播放窗口、HLS 下载与本地媒体服务。库本身不依赖具体站点，
+通过 `PlayerEvents` 把进度/切集/修复请求回传给宿主。
+
+## 使用
+
+```swift
+// Package.swift
+.package(path: "../PlayerKit")
+// target dependencies
+.product(name: "PlayerKit", package: "PlayerKit")
+```
+
+要求 macOS 13+，`swift-tools-version:5.9`。
+
+## 对外接口
+
+- **模型**：`PlayerType`（`web` / `media3` / `external`）、`PlayerEpisode`、`HistoryEntry`、`EpisodeProgress`、
+  `EpisodeSource`、`EpisodeSeed`、`SeriesMemberSeed`、`PlayerRepairRequest`、`formatDuration(_:)`
+- **历史**：`HistoryStore`（`load` / `record` / `updateProgress` / `seedEpisodes` / `setLastPlayer` /
+  `setVideoUrl` / `fillVideoUrl` / `updatePage` / `setCurrentEpisode` / `remove` / `removeEpisode` /
+  `setSeries` / `upsertSeriesEntry` / `replaceEpisodeSource` / `setEpisodeInvalid` / `clear`）。
+  JSON 写入 `~/Library/Application Support/WebFilm/history.json`，结构与 Android `HistoryStore` 兼容，最多 100 条。
+- **设置**：`PlayerPreferences.shared`（`defaultPlayer`、`autoDownloadOnWifi`、`downloadOnMobileData`、
+  `accentColor`、`titleAlpha`、`volume`、`brightness`、`gestureBrightnessEnabled`、`gestureVolumeEnabled`），
+  保存在 UserDefaults；`Color(argb:)` 扩展。播放器音量和画面亮度（仅播放器内遮罩）会被记住。
+- **事件总线**：
+  - `PlayerEvents.listener: PlayerProgressListener?`：播放进度、切集、当前播放器、视频地址回传；
+  - `PlayerEvents.repairHandler`：源失效/下载失败时宿主重新搜索并替换源；
+  - `PlayerEvents.prepareEpisode`：播放器切集前通知宿主为新的一集创建下载并插队；
+  - `PlayerEvents.overlayAlpha`：浮层透明度。
+- **播放器**：`PlayerLauncher.launch(...)`、`PlayerLauncher.close()`、`PlayerLauncher.launchExternal(url:)`、
+  `PlayerSession`、`PlayerHost.shared`、`PlayerView`。`PlayerLauncher.launch` 只把会话放到 `PlayerHost.shared.session`，
+  由宿主在主窗口内嵌 `PlayerView`，**不再创建独立 NSWindow**。`PlayerSession` 基于 `AVPlayer`/`AVPlayerView`，
+  支持选集、倍速、自动连播、续播、下载等待/失败重试；只通过 `LocalMediaServer` 播本地缓存，不回退远端直链。
+  `PlayerView` 内建触控板手势监听（触控板左半边上下滑调画面遮罩亮度，右半边上下滑调播放器音量，
+  左右滑快进/快退；拿不到触摸点时回退到鼠标指针在画面中的左右半边），不修改系统亮度/音量。
+  触控板双击/鼠标双击任意位置暂停或播放（原始触摸检测 + 应用级/全局单击监听，带去重），不受鼠标指针位置限制。
+  全屏和画中画由顶栏自定义按钮接管（全屏走窗口标准全屏，画中画用独立 AVPlayerLayer 驱动
+  AVPictureInPictureController），并关闭 AVPlayerView 左上角全部原生悬浮按钮。
+- **下载**：`VideoDownloadManager.shared`（`ObservableObject`）：`enqueue` / `focus` / `pause` / `resume` /
+  `remove` / `clearAll`、`record(for:)`、`status(for:)`、`ids()`、`localPlaybackURL(for:)`、`cacheSize()`。
+  下载任务与分片在 `~/Library/Application Support/WebFilm/downloads/`，`index.json` 持久化队列。
+- **本地媒体服务**：`LocalMediaServer.shared` 用 `NWListener` 监听 `127.0.0.1` 随机端口，并发处理连接，
+  支持 GET/HEAD/Range；重写 m3u8 里的分片/密钥/初始化段地址为本地 HTTP 地址；未下完的分片/密钥/初始化段会等待
+  下载线程写好后返回，实现边下边播；直接媒体文件也可按 Range 本地播放。
+- **历史面板**：`HistoryPanel` SwiftUI 视图，宿主传入数据与动作回调（打开、下载/暂停/继续/删除、清空、复制链接、外部播放）。
+- **播放器设置界面**（`PlayerSettingsViews.swift`，可直接嵌入宿主设置页）：
+  - `PlayerDefaultSettingView(onPlayerChanged:)`：默认播放器选择、Wi-Fi 自动下载开关
+  - `PlayerGestureSettingView()`：左侧亮度 / 右侧音量手势开关
+  - `PlayerAccentSettingView()`：主题强调色选择
+  - `PlayerSettingsCard`：可复用的设置卡片容器
+- **文案**：`PlayerStrings` 提供默认中文文案，宿主可设置 `PlayerStrings.lookup` 接入自己的本地化表。
+  设置界面使用以下 key（宿主可按需在自己的 `Localizable.strings` 中翻译，缺翻译回退中文）：
+  `settings.player.title/desc/web/internal/external`、`settings.autoDownload.title/desc`、
+  `settings.accent.title/desc`、`accent.blue/purple/green/orange/pink/red/teal`、
+  `settings.gesture.title/desc/brightness/volume/seek/doubleTap`、`player.volume/brightness`、`player.resumeDownload`、
+  `player.localServerError`、`gesture.volume`、`gesture.brightness`、`gesture.seekForward/seekBackward`、
+  `gesture.play`、`gesture.pause`，以及 `history.*` / `player.*` 等。
+
+## 与 Android 版的差异
+
+- 不打包资源 bundle；文案通过 `PlayerStrings.lookup` 由宿主注入。
+- 不使用 Media3，内置播放器是系统 `AVPlayer` + `AVPlayerView`。
+- 下载器是自研 HLS 下载（播放列表、密钥、初始化段、分片顺序下载，支持断点续传跳过已存在分片）和直接媒体文件下载，
+  不依赖 Android `DownloadManager` 与前台服务。
+- 播放逻辑与 Android 一致：只读本地缓存、边下边播；嵌入式播放由 `PlayerHost` + `PlayerView` 实现。

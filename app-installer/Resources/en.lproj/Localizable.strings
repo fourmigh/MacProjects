@@ -11,6 +11,8 @@
 "error.invalidEnvName" = "Invalid env variable name in app.json: %1$@";
 "error.readyPathNotRelative" = "ready path in app.json must be relative to the project: %1$@";
 "error.setupPathNotRelative" = "setup path in app.json must be relative to the project: %1$@";
+"error.resourcePathNotRelative" = "resources path in app.json must be relative to the project: %1$@";
+"error.resourceNotFound" = "resources path does not exist: %1$@";
 "error.projectNotFound" = "Project folder does not exist: %1$@";
 "error.missingEnvironment" = "Missing runtime files: %1$@, and app.json has no setup configured";
 "error.setupScriptNotFound" = "Setup script not found: %1$@";
@@ -32,6 +34,8 @@
 
 /* Project status */
 "status.noManifest" = "No app.json";
+"status.sharedLibrary" = "Shared library";
+"status.sharedLibraryDetail" = "Shared Swift library consumed by other apps via a local Swift Package; not built separately.";
 "status.invalidManifest" = "Invalid app.json";
 "status.notBuilt" = "Not built yet";
 "status.needsRebuild" = "Rebuild required";

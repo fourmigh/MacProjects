@@ -1,0 +1,167 @@
+/* WebFilm 本地化文案（简体中文，默认语言）。
+   新增或修改文案时，请同步更新 zh-Hans 与 en 两套文件，并保持代码里的中文默认值一致。 */
+
+/* 通用 */
+"app.displayName" = "WebFilm";
+"common.cancel" = "取消";
+"common.confirm" = "确定";
+
+/* 顶栏与底栏 */
+"topbar.back" = "返回";
+"topbar.search" = "搜索";
+"topbar.reload" = "刷新";
+"topbar.lines" = "视频线路";
+"nav.home" = "首页";
+"nav.search" = "搜索";
+"nav.mine" = "我的";
+
+/* 搜索 */
+"search.subtitle" = "输入片名或演员，搜索影视资源";
+"search.placeholder" = "输入片名或演员";
+"search.action" = "搜索";
+"search.dialog.title" = "搜索影片";
+
+/* 视频线路 */
+"lines.title" = "视频线路";
+"lines.subtitle" = "选择一集，再选择用哪种方式播放。";
+"lines.current" = "当前";
+"lines.default" = "默认线路";
+"lines.download" = "下载";
+"lines.unnamed" = "第 %1$d 集";
+
+/* 我的 - 历史 */
+"history.title" = "观看历史";
+"history.empty" = "还没有观看记录";
+"history.clear" = "清空历史";
+"history.clear.confirm" = "确定清空全部观看历史吗？";
+"history.delete" = "删除";
+"history.delete.confirm" = "确定删除这条记录吗？";
+"history.download" = "下载";
+"history.pause" = "暂停下载";
+"history.resume" = "继续下载";
+"history.removeDownload" = "删除下载";
+"history.invalidSource" = "源失效";
+"history.downloaded" = "已下载";
+"history.downloading" = "下载中";
+"history.paused" = "已暂停";
+"history.failed" = "下载失败";
+"history.playInWeb" = "App 内播放";
+"history.playInternal" = "内置播放器";
+"history.playExternal" = "外部播放器";
+"history.copyLink" = "复制链接";
+
+/* 我的 - 栏目 */
+"mine.section.history" = "观看历史";
+"mine.section.nav" = "栏目";
+"mine.section.settings" = "设置";
+"nav.panel.alphaTitle" = "浮层透明度";
+"nav.panel.alphaValue" = "%1$d%%";
+"nav.panel.alphaDesc" = "控制底部导航栏、播放器标题栏等浮层的背景透明度；0% 完全透明，100% 不透明。";
+"nav.panel.countNormal" = "最多显示 %1$d 个，已选 %2$d 个。勾选控制显示，用上下箭头调整顺序。";
+"nav.panel.countOver" = "当前最多显示 %1$d 个，已选 %2$d 个，超出的不会显示。";
+"nav.panel.empty" = "还没有读取到栏目，请等待页面加载完成。";
+"nav.panel.moveUp" = "上移";
+"nav.panel.moveDown" = "下移";
+
+/* 我的 - 设置 */
+"settings.domain.title" = "网站域名";
+"settings.domain.desc" = "站点换域名时在这里修改。分类路径沿用原站规则，换到不同模板的站点可能失效。";
+"settings.save" = "保存";
+"settings.domain.reset" = "恢复默认";
+"settings.player.title" = "播放器";
+"settings.player.desc" = "默认播放器不是「App 内」时，网页里的线路和集数会直接交给对应播放器。";
+"settings.player.web" = "App 内（网页）";
+"settings.player.internal" = "内置播放器";
+"settings.player.external" = "外部播放器";
+"settings.gesture.title" = "播放器手势";
+"settings.gesture.desc" = "使用触控板在播放画面上双指上下滑动：左半边调画面亮度（仅播放器内遮罩），右半边调播放器音量（会记住，不改系统音量）。";
+"settings.gesture.brightness" = "左侧上下滑调亮度";
+"settings.gesture.volume" = "右侧上下滑调音量";
+"settings.gesture.seek" = "左右滑快进/快退";
+"settings.gesture.doubleTap" = "触控板双击暂停/播放";
+"settings.autoDownload.title" = "Wi-Fi 下自动下载";
+"settings.autoDownload.desc" = "自动下载历史里每部剧的当前集和下一集；系列电影按上映顺序只下载当前部和下一部。";
+"settings.accent.title" = "主题颜色";
+"settings.accent.desc" = "App 主色、底部导航高亮和播放器进度条会同步变化。";
+"settings.adBlock.title" = "广告拦截";
+"settings.adBlock.desc" = "隐藏广告位与广告样式，不影响播放器";
+"settings.tmdb.title" = "TMDb API Key";
+"settings.tmdb.desc" = "用于系列电影自动整合，保存在系统钥匙串（Keychain）。";
+"settings.tmdb.placeholder" = "32 位 API Key";
+"settings.webCache.title" = "网页缓存";
+"settings.webCache.desc" = "页面和图片缓存在本地，点右上角刷新才会重新下载。";
+"settings.webCache.used" = "已用 %1$@";
+"settings.videoCache.title" = "视频缓存";
+"settings.videoCache.desc" = "播放和下载共用的视频缓存，不会自动清理，需要时手动清除。";
+"settings.videoCache.used" = "已用 %1$@";
+"settings.cache.calculating" = "正在计算…";
+"settings.cache.none" = "暂无缓存";
+"settings.clear.action" = "清除";
+"settings.clearWeb.title" = "清除网页缓存";
+"settings.clearWeb.message" = "删除页面和图片缓存？删除后需要重新下载。";
+"settings.clearVideo.title" = "清除视频缓存";
+"settings.clearVideo.message" = "删除所有视频缓存和下载任务？";
+"settings.about.title" = "关于";
+"settings.about.version" = "WebFilm 1.0";
+"settings.about.desc" = "只做网页封装，不修改影片资源。播放和下载产生的视频缓存仅保存在本机，可在上方手动清除；视频内容由站点提供，版权归其合法持有人所有。";
+
+/* 主题颜色名称 */
+"accent.blue" = "蓝色";
+"accent.purple" = "紫色";
+"accent.green" = "绿色";
+"accent.orange" = "橙色";
+"accent.pink" = "粉色";
+"accent.red" = "红色";
+"accent.teal" = "青色";
+
+/* 提示 */
+"toast.adBlockOn" = "已开启广告拦截";
+"toast.adBlockOff" = "已关闭广告拦截";
+"toast.blockedExternal" = "已拦截站外跳转";
+"toast.blockedPopup" = "已拦截弹出窗口";
+"toast.downloadBlocked" = "已阻止下载文件";
+"toast.domainChanged" = "已切换域名";
+"toast.domainReset" = "已恢复默认域名";
+"toast.downloadAdded" = "已加入下载";
+"toast.episodeNoVideo" = "这一集还没有视频地址，先播放一次";
+"toast.invalidDomain" = "域名格式不正确";
+"toast.linkCopied" = "视频链接已复制";
+"toast.loadFailed" = "页面加载失败：%1$@";
+"toast.navLimit" = "当前最多显示 %1$d 个栏目";
+"toast.needPlayPage" = "请在播放页使用";
+"toast.noExternalPlayer" = "没有找到能播放 m3u8 的应用，链接已复制";
+"toast.noLines" = "还没解析到视频地址，请稍后再点";
+"toast.noSource" = "没有可用线路";
+"toast.noVideoUrl" = "这条记录还没有视频地址，请先用 App 内播放一次";
+"toast.noVideoUrlShort" = "这条记录还没有视频地址";
+"toast.saveFailed" = "保存失败，请检查钥匙串权限";
+"toast.saved" = "已保存";
+"toast.webCacheCleared" = "网页缓存已清除";
+
+/* PlayerKit 播放器 */
+"player.status.preparing" = "准备中…";
+"player.status.downloading" = "下载中 %1$d%%";
+"player.status.paused" = "已暂停";
+"player.status.failed" = "下载失败";
+"player.status.local" = "本地缓存";
+"player.episodes" = "选集";
+"player.close" = "关闭";
+"player.retry" = "重试";
+"player.volume" = "音量";
+"player.brightness" = "亮度";
+"player.fullscreen" = "全屏";
+"player.exitFullscreen" = "退出全屏";
+"player.pip" = "画中画";
+"player.exitPip" = "退出画中画";
+"gesture.volume" = "音量 %1$d%%";
+"gesture.brightness" = "亮度 %1$d%%";
+"gesture.seekForward" = "快进 %1$@";
+"gesture.seekBackward" = "快退 %1$@";
+"gesture.play" = "播放";
+"gesture.pause" = "暂停";
+"settings.gesture.title" = "播放器手势";
+"settings.gesture.desc" = "使用触控板在播放画面上双指上下滑动：左半边调画面亮度（仅播放器内遮罩），右半边调播放器音量（会记住，不改系统音量）。";
+"settings.gesture.brightness" = "左侧上下滑调亮度";
+"settings.gesture.volume" = "右侧上下滑调音量";
+"player.resumeDownload" = "继续下载";
+"player.localServerError" = "本地播放服务启动失败";

@@ -1,0 +1,26 @@
+{
+  "appName": "WebFilm",
+  "bundleId": "com.caojun.webfilm",
+  "executable": "WebFilm",
+  "version": "1.0.0",
+  "buildVersion": "1",
+  "minSystemVersion": "13.0",
+  "entry": [".build/release/WebFilm"],
+  "env": {
+    "WEBFILM_RESOURCES": "{APP_RESOURCES}"
+  },
+  "resources": ["Resources"],
+  "infoPlist": {
+    "CFBundleDevelopmentRegion": "zh-Hans",
+    "CFBundleLocalizations": [
+      "zh-Hans",
+      "en"
+    ],
+    "NSAppTransportSecurity": {
+      "NSAllowsArbitraryLoads": true
+    }
+  },
+  "setup": ["scripts/setup.sh"],
+  "ready": [".build/release/WebFilm"],
+  "alwaysRunSetup": true
+}

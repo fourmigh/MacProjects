@@ -18,11 +18,15 @@
 
 ## 项目列表
 
-| 目录 | 说明 | 状态 |
-|---|---|---|
-| [`app-installer/`](app-installer/README.md) | 根目录应用安装器：列出项目文件夹，比较代码与 App 版本，按状态显示“构建并安装”或“打开” | 可用 |
-| [`eye-mouse/`](eye-mouse/README.md) | 用内置摄像头追踪眼球，让视线控制鼠标光标移动 | 可用（只移动光标） |
-| [`llm-compare/`](llm-compare/README.md) | 本地 Ollama 与 OpenCode 云端模型并排对比：同时提问、流式/整段回复、耗时与速度数据 | 可用 |
+| 目录 | 类型 | 说明 | 状态 |
+|---|---|---|---|
+| [`app-installer/`](app-installer/README.md) | 应用 | 根目录应用安装器：列出项目文件夹，比较代码与 App 版本，按状态显示“构建并安装”或“打开” | 可用 |
+| [`eye-mouse/`](eye-mouse/README.md) | 应用 | 用内置摄像头追踪眼球，让视线控制鼠标光标移动 | 可用（只移动光标） |
+| [`llm-compare/`](llm-compare/README.md) | 应用 | 本地 Ollama 与 OpenCode 云端模型并排对比：同时提问、流式/整段回复、耗时与速度数据 | 可用 |
+| [`WebFilm/`](WebFilm/README.md) | 应用 | 原生 macOS 影视浏览器：WKWebView 网页壳 + 动态栏目 + 观看历史 + AVPlayer 内置播放器 + HLS 下载 | 可用 |
+| [`PlayerKit/`](PlayerKit/README.md) | 共享库 | Swift Package：观看历史、默认播放器设置、AVPlayer 播放窗口、HLS 下载与本地播放服务 | 共享库 |
+| [`KeychainKit/`](KeychainKit/README.md) | 共享库 | Swift Package：系统 Keychain 读写与 UserDefaults 明文迁移，供各应用复用 | 共享库 |
+| [`MovieDb/`](MovieDb/README.md) | 共享库 | Swift Package：TMDb 系列电影查询、标题清洗与本地缓存 | 共享库 |
 
 ## 根目录应用安装器（通用）
 
@@ -41,6 +45,8 @@ open AppInstaller.app                # 左侧列项目文件夹；右侧按“�
   打包时会在 App 内写入源码指纹构建戳；界面据此判断仓库里代码有没有比 App 新。
 - 每个需要打包的项目只写一个 `app.json` 声明名称、Bundle ID、入口、环境变量、权限说明和 setup/ready，
   不再各自维护 `make_app.sh`。详细字段见 [`app-installer/README.md`](app-installer/README.md)。
+- 根目录下没有 `app.json`、但包含 `Package.swift` 的目录会被识别为「共享库」（如 `PlayerKit/`、`MovieDb/`），
+  只展示状态，不提供构建按钮；它们由同级应用通过本地 Swift Package 依赖。
 - 安装器会先检查 `app.json` 里的 `ready` 文件，不齐时自动跑 `setup` 脚本，再统一生成 `.app`、ad-hoc 签名并校验，
   先结束同 Bundle ID 的运行中应用，再用临时目录整体替换 `apps/` 里的旧版本；构建失败不会破坏已有版本。
 - 命令行 `--build <目录>` 末尾的旧参数 `--install` 会兼容忽略；`--list` 查看项目文件夹及构建状态，`--help` 查看用法。
@@ -62,6 +68,79 @@ tccutil reset All <bundle-id>
 ```
 
 > 公共注意：直接在 OpenCode.app 的 shell 里访问摄像头会被系统拒绝——OpenCode.app 的 Info.plist 没有 `NSCameraUsageDescription`。需要相机的程序要自己打包成带该字段的 `.app`，或从 Terminal.app 启动。
+
+## 本地代码签名证书（macOS，通用）
+
+本机编译的 SwiftPM 二进制默认是 ad-hoc 签名，`codesign -d -r-` 里的 designated requirement 是
+`cdhash H"..."`，每次重新构建都会变；读取 Keychain 时（例如 WebFilm 的 TMDb Key）macOS 可能因此反复弹出
+「xxx 想访问钥匙串中的密钥」。使用一张固定的**本地自签名代码签名证书**签名，可以让 `Identifier` 和证书根指纹稳定，
+同一个应用重新编译后 Keychain 授权更容易保持有效。
+
+> 注意：自签名证书没有 Apple Team ID，Keychain 的 partition 仍可能按 cdhash 判断；如果实测重编译后仍弹窗，
+> 可以点「始终允许」，或改用付费的 Apple Developer ID 证书。自签名只在本机受信任，不能分发给别人，也不能公证。
+
+### 生成证书（钥匙串访问，推荐）
+
+1. 打开「钥匙串访问」（Keychain Access），选中「登录」钥匙串。
+2. 菜单：**钥匙串访问 → 证书助理 → 创建证书…**
+3. 填写：
+   - 名称：`Caojun Local Code Signing`（仓库脚本默认按这个名字自动查找）
+   - 身份类型：`自签名根证书`（Self Signed Root）
+   - 证书类型：`代码签名`（Code Signing）
+   - 勾选「让我覆盖这些默认值」，有效期按需要设置（例如 3650 天，或用下面 openssl 命令设 100 年）
+4. 创建完成后，双击该证书 → 展开「信任」→「使用此证书时」选 **始终信任**，输入登录密码确认。
+5. 验证身份可用：
+
+```bash
+security find-identity -v -p codesigning
+# 应出现 "Caojun Local Code Signing" 且 valid identities found 至少 1 个
+```
+
+也可以用 `openssl` 生成 100 年有效期的证书（再用 `security import` 导入登录钥匙串并设置信任）：
+
+```bash
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout key.pem -out cert.pem -days 36500 \
+  -subj "/CN=Caojun Local Code Signing/O=Caojun Local/OU=LOCALTEAM1" \
+  -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+  -addext "keyUsage=critical,digitalSignature,keyCertSign" \
+  -addext "extendedKeyUsage=codeSigning"
+openssl pkcs12 -export -out cert.p12 -inkey key.pem -in cert.pem \
+  -name "Caojun Local Code Signing" -passout pass:你的密码
+security import cert.p12 -k "$HOME/Library/Keychains/login.keychain-db" \
+  -P 你的密码 -T /usr/bin/codesign -T /usr/bin/security
+security add-trusted-cert -r trustRoot -p codeSign \
+  -k "$HOME/Library/Keychains/login.keychain-db" cert.pem
+```
+
+证书和私钥保存在 `~/Library/Keychains/login.keychain-db`，请另外导出 `.p12` 备份，**不要把私钥或 `.p12` 放进仓库**。
+X.509 证书不存在字面上的「永久」，100 年有效期在本地使用场景下已经等同于永久。
+
+### 多应用共用约定
+
+- **同一张证书可以给这台 Mac 上所有应用签名**，每个应用只需要用自己的 bundle id 作为 `--identifier` 区分：
+  `WebFilm -> com.caojun.webfilm`，其他项目同理。
+- 签名的对象是真正运行的可执行文件（SwiftPM 项目是 `.build/release/<App>`）；AppInstaller 生成的外层
+  `.app` 只是启动脚本和资源壳，两者可以分别签名（AppInstaller 也支持用同一张证书签名外层 App）。
+- 仓库脚本的约定：优先读环境变量 `CODESIGN_IDENTITY`（项目脚本也支持 `WEBFILM_CODESIGN_IDENTITY`），
+  否则自动在 `security find-identity -v -p codesigning` 里查找 `Caojun Local Code Signing`，找不到就回退 ad-hoc。
+- 签名后的常用检查：
+
+```bash
+codesign -dv --verbose=4 <可执行文件>
+codesign -d -r- <可执行文件>
+codesign --verify --strict --verbose=2 <可执行文件>
+```
+
+- 如果项目使用 Keychain 保存 API Key（如 WebFilm + KeychainKit），**切换签名后旧 Keychain 条目仍是旧签名创建的**，
+  建议先删除再重新保存，让新条目绑定当前签名：
+
+```bash
+security delete-generic-password -s "com.caojun.webfilm.tmdb" -a "tmdb_api_key"
+```
+
+- 如果以后要分发给其他 Mac，需要 Apple Developer Program 的 **Developer ID Application** 证书
+  （99 美元/年）并用 `xcrun notarytool` 公证；本地自签名无法替代。
 
 ## 文字国际化规范（通用）
 

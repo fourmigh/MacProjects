@@ -20,6 +20,8 @@ enum PlistValue: Codable {
     case bool(Bool)
     case int(Int)
     case double(Double)
+    case array([PlistValue])
+    case dictionary([String: PlistValue])
 
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -31,6 +33,10 @@ enum PlistValue: Codable {
             self = .double(value)
         } else if let value = try? container.decode(String.self) {
             self = .string(value)
+        } else if let value = try? container.decode([String: PlistValue].self) {
+            self = .dictionary(value)
+        } else if let value = try? container.decode([PlistValue].self) {
+            self = .array(value)
         } else {
             throw DecodingError.dataCorruptedError(
                 in: container,
@@ -46,6 +52,8 @@ enum PlistValue: Codable {
         case .bool(let value): try container.encode(value)
         case .int(let value): try container.encode(value)
         case .double(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
+        case .dictionary(let value): try container.encode(value)
         }
     }
 
@@ -55,6 +63,8 @@ enum PlistValue: Codable {
         case .bool(let value): return value
         case .int(let value): return value
         case .double(let value): return value
+        case .array(let value): return value.map { $0.anyValue }
+        case .dictionary(let value): return value.mapValues { $0.anyValue }
         }
     }
 }
@@ -69,8 +79,10 @@ struct AppManifest: Codable {
     let entry: [String]
     let env: [String: String]?
     let infoPlist: [String: PlistValue]?
+    let resources: [String]?
     let setup: [String]?
     let ready: [String]?
+    let alwaysRunSetup: Bool?
 }
 
 // MARK: - 错误与工具
@@ -94,6 +106,15 @@ struct BuildError: LocalizedError {
 
 func shellQuote(_ value: String) -> String {
     "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+}
+
+/// 双引号内的 shell 转义，用于需要保留 `$APP_RESOURCES` 展开的 env 值。
+func shellDoubleQuoteEscape(_ value: String) -> String {
+    value
+        .replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: "\"", with: "\\\"")
+        .replacingOccurrences(of: "$", with: "\\$")
+        .replacingOccurrences(of: "`", with: "\\`")
 }
 
 func isValidEnvName(_ name: String) -> Bool {
@@ -184,18 +205,37 @@ struct BuildInfo: Codable {
 func computeSourceFingerprint(projectURL: URL) -> String {
     let fm = FileManager.default
     let rootURL = projectURL.standardizedFileURL
-    let rootPath = rootURL.path
     let excludedDirectories: Set<String> = [
         ".git", ".venv", "venv", "__pycache__", "models", "node_modules", ".build", "dist", "build"
     ]
     let excludedSuffixes = [".md", ".log", ".pyc", ".app"]
 
+    // Swift Package 通过本地 path 依赖的共享库也要纳入指纹，
+    // 否则共享库改动后宿主应用不会显示“代码比 App 新”。
+    var roots: [(prefix: String, url: URL)] = [("", rootURL)]
+    let packageFile = rootURL.appendingPathComponent("Package.swift")
+    if let text = try? String(contentsOf: packageFile, encoding: .utf8),
+       let regex = try? NSRegularExpression(pattern: #"\.package\s*\(\s*path\s*:\s*"([^"]+)""#) {
+        let ns = text as NSString
+        regex.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { match, _, _ in
+            guard let match, match.numberOfRanges > 1 else { return }
+            let relative = ns.substring(with: match.range(at: 1))
+            let depURL = URL(fileURLWithPath: relative, relativeTo: rootURL).standardizedFileURL
+            if !roots.contains(where: { $0.url.path == depURL.path }) {
+                roots.append((depURL.lastPathComponent + "/", depURL))
+            }
+        }
+    }
+
     var files: [(relativePath: String, url: URL)] = []
-    if let enumerator = fm.enumerator(
-        at: rootURL,
-        includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey],
-        options: [.skipsHiddenFiles]
-    ) {
+    var seenPaths = Set<String>()
+    for root in roots {
+        let rootPath = root.url.path
+        guard let enumerator = fm.enumerator(
+            at: root.url,
+            includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { continue }
         for case let url as URL in enumerator {
             let name = url.lastPathComponent
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey])
@@ -209,7 +249,8 @@ func computeSourceFingerprint(projectURL: URL) -> String {
             if excludedDirectories.contains(name) { continue }
             let lowerName = name.lowercased()
             if excludedSuffixes.contains(where: { lowerName.hasSuffix($0) }) { continue }
-            let relativePath = String(url.path.dropFirst(rootPath.count))
+            if !seenPaths.insert(url.path).inserted { continue }
+            let relativePath = root.prefix + String(url.path.dropFirst(rootPath.count))
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             files.append((relativePath, url))
         }
@@ -286,6 +327,13 @@ enum AppBuilder {
                 )
             }
         }
+        for path in manifest.resources ?? [] {
+            guard !path.isEmpty, !path.hasPrefix("/") else {
+                throw BuildError(
+                    LF("error.resourcePathNotRelative", "app.json 的 resources 路径必须是项目内相对路径：%1$@", path)
+                )
+            }
+        }
     }
 
     private static func makeLauncher(manifest: AppManifest, projectURL: URL) -> String {
@@ -295,13 +343,24 @@ enum AppBuilder {
         var lines = [
             "#!/bin/sh",
             "set -e",
+            "APP_DIR=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"",
+            "APP_RESOURCES=\"$APP_DIR/Resources\"",
+            "export APP_RESOURCES",
             "ROOT=\(shellQuote(rootPath))",
             "cd \"$ROOT\""
         ]
 
         for (key, rawValue) in (manifest.env ?? [:]).sorted(by: { $0.key < $1.key }) {
             let value = rawValue.replacingOccurrences(of: "{ROOT}", with: rootPath)
-            lines.append("export \(key)=\(shellQuote(value))")
+            if value.contains("{APP_RESOURCES}") {
+                let escaped = value
+                    .components(separatedBy: "{APP_RESOURCES}")
+                    .map(shellDoubleQuoteEscape)
+                    .joined(separator: "${APP_RESOURCES}")
+                lines.append("export \(key)=\"\(escaped)\"")
+            } else {
+                lines.append("export \(key)=\(shellQuote(value))")
+            }
         }
 
         var arguments = manifest.entry
@@ -353,12 +412,13 @@ enum AppBuilder {
         let appsDir = repoRoot.appendingPathComponent("apps", isDirectory: true)
         try fm.createDirectory(at: appsDir, withIntermediateDirectories: true)
 
-        // 环境检查：ready 里的文件不齐才跑 setup
+        // 环境检查：ready 里的文件不齐才跑 setup；alwaysRunSetup=true 时每次构建都运行 setup
         let readyPaths = manifest.ready ?? []
         let missingBefore = readyPaths.filter {
             !fm.fileExists(atPath: projectURL.appendingPathComponent($0).path)
         }
-        if !missingBefore.isEmpty {
+        let shouldRunSetup = !missingBefore.isEmpty || (manifest.alwaysRunSetup == true && !(manifest.setup ?? []).isEmpty)
+        if shouldRunSetup {
             guard let setupScripts = manifest.setup, !setupScripts.isEmpty else {
                 throw BuildError(
                     LF(
@@ -414,6 +474,28 @@ enum AppBuilder {
         let resourcesURL = contentsURL.appendingPathComponent("Resources", isDirectory: true)
         try fm.createDirectory(at: macOSURL, withIntermediateDirectories: true)
         try fm.createDirectory(at: resourcesURL, withIntermediateDirectories: true)
+
+        for resource in manifest.resources ?? [] {
+            let sourceURL = projectURL.appendingPathComponent(resource)
+            guard fm.fileExists(atPath: sourceURL.path) else {
+                throw BuildError(LF("error.resourceNotFound", "resources 路径不存在：%1$@", resource))
+            }
+            var isDir: ObjCBool = false
+            fm.fileExists(atPath: sourceURL.path, isDirectory: &isDir)
+            let items: [URL]
+            if isDir.boolValue {
+                items = try fm.contentsOfDirectory(at: sourceURL, includingPropertiesForKeys: nil)
+            } else {
+                items = [sourceURL]
+            }
+            for item in items {
+                let dest = resourcesURL.appendingPathComponent(item.lastPathComponent)
+                if fm.fileExists(atPath: dest.path) {
+                    try fm.removeItem(at: dest)
+                }
+                try fm.copyItem(at: item, to: dest)
+            }
+        }
 
         var info: [String: Any] = [:]
         for (key, value) in manifest.infoPlist ?? [:] {
@@ -530,6 +612,8 @@ struct ProjectItem {
     enum State {
         /// message 为具体原因；missing 表示纯粹是目录里没有 app.json（而非格式有误）
         case noManifest(message: String, missing: Bool)
+        /// 根目录下没有 app.json、但有 Package.swift 的共享 Swift 库
+        case sharedLibrary
         case needsBuild(BuildReason)
         case upToDate
     }
@@ -541,8 +625,10 @@ struct ProjectItem {
     let state: State
 
     var isInstallable: Bool {
-        if case .noManifest = state { return false }
-        return true
+        switch state {
+        case .noManifest, .sharedLibrary: return false
+        case .needsBuild, .upToDate: return true
+        }
     }
 
     var statusText: String {
@@ -551,6 +637,8 @@ struct ProjectItem {
             return missing
                 ? L("status.noManifest", "未配置 app.json")
                 : L("status.invalidManifest", "app.json 有误")
+        case .sharedLibrary:
+            return L("status.sharedLibrary", "共享库")
         case .needsBuild(let reason):
             return reason.text
         case .upToDate:
@@ -562,6 +650,8 @@ struct ProjectItem {
         switch state {
         case .noManifest(let message, _):
             return message
+        case .sharedLibrary:
+            return L("status.sharedLibraryDetail", "共享 Swift 库，由其他应用通过本地 Swift Package 引用，不需要单独构建。")
         case .needsBuild(let reason):
             return reason.text
         case .upToDate:
@@ -642,6 +732,16 @@ private func makeProjectItem(folderURL: URL, repoRoot: URL) -> ProjectItem {
         )
     } catch {
         let missingManifest = (error as? BuildError)?.kind == .missingManifest
+        if missingManifest,
+           fm.fileExists(atPath: folder.appendingPathComponent("Package.swift").path) {
+            return ProjectItem(
+                folderName: folderName,
+                folderURL: folder,
+                manifest: nil,
+                appURL: nil,
+                state: .sharedLibrary
+            )
+        }
         return ProjectItem(
             folderName: folderName,
             folderURL: folder,
@@ -1032,6 +1132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         detailTitleLabel.stringValue = project.folderName
         if let manifest = project.manifest {
             detailMetaLabel.stringValue = "\(manifest.appName)  ·  \(manifest.bundleId)"
+        } else if case .sharedLibrary = project.state {
+            detailMetaLabel.stringValue = "Swift Package"
         } else {
             detailMetaLabel.stringValue = L("status.noManifest", "未配置 app.json")
         }
@@ -1042,6 +1144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
             primaryButton.isHidden = true
             primaryButton.isEnabled = false
             detailStatusLabel.textColor = missing ? .secondaryLabelColor : .systemRed
+        case .sharedLibrary:
+            primaryButton.isHidden = true
+            primaryButton.isEnabled = false
+            detailStatusLabel.textColor = .secondaryLabelColor
         case .needsBuild:
             primaryButton.isHidden = false
             primaryButton.title = L("button.buildAndInstall", "构建并安装")
@@ -1068,7 +1174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     @objc private func primaryAction(_ sender: Any?) {
         guard let project = selectedProject(), !isBusy else { return }
         switch project.state {
-        case .noManifest:
+        case .noManifest, .sharedLibrary:
             return
         case .upToDate:
             if let appURL = project.appURL {
@@ -1158,7 +1264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         cell.nameLabel.stringValue = project.folderName
         cell.statusLabel.stringValue = project.statusText
         switch project.state {
-        case .noManifest:
+        case .noManifest, .sharedLibrary:
             cell.statusLabel.textColor = .secondaryLabelColor
         case .needsBuild:
             cell.statusLabel.textColor = .systemOrange

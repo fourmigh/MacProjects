@@ -69,9 +69,21 @@ PLIST
 
 printf 'APPL????' > "$STAGE/Contents/PkgInfo"
 
-echo "==> 签名 AppInstaller.app"
-/usr/bin/codesign --force --sign - --identifier "$BUNDLE_ID" "$STAGE" >/dev/null 2>&1 || \
-    /usr/bin/codesign --force --sign - "$STAGE"
+# 优先使用固定的本地签名证书（环境变量或自动查找），找不到回退 ad-hoc
+SIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
+if [ -z "$SIGN_IDENTITY" ]; then
+    SIGN_IDENTITY=$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null \
+        | /usr/bin/sed -n 's/.*"\(Caojun Local Code Signing\)"/\1/p' \
+        | /usr/bin/head -1 || true)
+fi
+if [ -n "$SIGN_IDENTITY" ]; then
+    echo "==> 签名 AppInstaller.app（${SIGN_IDENTITY}）"
+    /usr/bin/codesign --force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$STAGE"
+else
+    echo "==> 签名 AppInstaller.app（ad-hoc）"
+    /usr/bin/codesign --force --sign - --identifier "$BUNDLE_ID" "$STAGE" >/dev/null 2>&1 || \
+        /usr/bin/codesign --force --sign - "$STAGE"
+fi
 
 rm -rf "$APP"
 mv "$STAGE" "$APP"
