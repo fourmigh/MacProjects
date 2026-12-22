@@ -26,6 +26,7 @@
 | [`WebFilm/`](WebFilm/README.md) | 应用 | 原生 macOS 影视浏览器：WKWebView 网页壳 + 动态栏目 + 观看历史 + AVPlayer 内置播放器 + HLS 下载 | 可用 |
 | [`PlayerKit/`](PlayerKit/README.md) | 共享库 | Swift Package：观看历史、默认播放器设置、AVPlayer 播放窗口、HLS 下载与本地播放服务 | 共享库 |
 | [`KeychainKit/`](KeychainKit/README.md) | 共享库 | Swift Package：系统 Keychain 读写与 UserDefaults 明文迁移，供各应用复用 | 共享库 |
+| [`LayoutKit/`](LayoutKit/README.md) | 共享库 | Swift Package：按窗口尺寸与黄金比例统一缩放控件、字体、间距；播放器使用较缓的缩放比例 | 共享库 |
 | [`MovieDb/`](MovieDb/README.md) | 共享库 | Swift Package：TMDb 系列电影查询、标题清洗与本地缓存 | 共享库 |
 
 ## 根目录应用安装器（通用）

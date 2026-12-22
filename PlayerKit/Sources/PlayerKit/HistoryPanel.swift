@@ -1,4 +1,5 @@
 import SwiftUI
+import LayoutKit
 
 /// 观看历史面板：只负责显示，数据与动作由宿主提供。
 @MainActor
@@ -18,6 +19,7 @@ public struct HistoryPanel: View {
 
     @ObservedObject private var downloads = VideoDownloadManager.shared
     @ObservedObject private var model = HistoryPanelModel()
+    @ObservedObject private var layout = LayoutMetrics.shared
 
     public init(
         entries: [HistoryEntry],
@@ -51,7 +53,7 @@ public struct HistoryPanel: View {
         VStack(spacing: 0) {
             HStack {
                 Text(PlayerStrings.historyTitle)
-                    .font(.title3.bold())
+                    .font(.system(size: layout.font(.title3), weight: .bold))
                 Spacer()
                 if !entries.isEmpty {
                     Button(PlayerStrings.historyClear) {
@@ -60,13 +62,13 @@ public struct HistoryPanel: View {
                     .buttonStyle(.link)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, layout.padding(16))
+            .padding(.vertical, layout.padding(12))
             Divider()
             if entries.isEmpty {
-                VStack(spacing: 10) {
+                VStack(spacing: layout.spacing(10)) {
                     Image(systemName: "clock")
-                        .font(.system(size: 36))
+                        .font(.system(size: layout.size(36)))
                         .foregroundStyle(.secondary)
                     Text(PlayerStrings.historyEmpty)
                         .foregroundStyle(.secondary)
@@ -131,26 +133,26 @@ public struct HistoryPanel: View {
     @ViewBuilder
     private func entryRow(_ entry: HistoryEntry) -> some View {
         let episodeCount = entry.episodes.count
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: layout.spacing(10)) {
             Button {
                 onOpen(entry)
             } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: layout.spacing(5)) {
+                    HStack(spacing: layout.spacing(6)) {
                         Text(entry.title)
-                            .font(.body.weight(.medium))
+                            .font(.system(size: layout.font(.body), weight: .medium))
                             .lineLimit(1)
                         if entry.seriesId > 0 {
                             Text(entry.seriesName)
-                                .font(.caption2)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
+                                .layoutFont(.caption2)
+                                .padding(.horizontal, layout.padding(6))
+                                .padding(.vertical, layout.padding(2))
                                 .background(Color.accentColor.opacity(0.18), in: Capsule())
                         }
                     }
                     if !entry.episodeName.isEmpty {
                         Text(entry.episodeName)
-                            .font(.caption)
+                            .layoutFont(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -159,9 +161,9 @@ public struct HistoryPanel: View {
                             watch: Float(entry.positionMs) / Float(entry.durationMs),
                             download: downloadFraction(entry)
                         )
-                        .frame(height: 4)
+                        .frame(height: max(2, layout.size(4)))
                         Text("\(formatDuration(entry.positionMs)) / \(formatDuration(entry.durationMs))")
-                            .font(.caption2)
+                            .layoutFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -185,7 +187,7 @@ public struct HistoryPanel: View {
                     }
                 } label: {
                     Image(systemName: model.expanded.contains(entry.key) ? "chevron.up" : "chevron.down")
-                        .frame(width: 24, height: 24)
+                        .frame(width: layout.controlHeight(), height: layout.controlHeight())
                 }
                 .buttonStyle(.plain)
                 .help("\(episodeCount)")
@@ -202,8 +204,8 @@ public struct HistoryPanel: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, layout.padding(16))
+        .padding(.vertical, layout.padding(10))
     }
 
     @ViewBuilder
@@ -214,40 +216,40 @@ public struct HistoryPanel: View {
                 episodeRow(entry, key: key, episode: episode)
             }
         }
-        .padding(.leading, 28)
-        .padding(.trailing, 16)
-        .padding(.bottom, 8)
+        .padding(.leading, layout.padding(28))
+        .padding(.trailing, layout.padding(16))
+        .padding(.bottom, layout.padding(8))
         .background(Color.secondary.opacity(0.05))
     }
 
     @ViewBuilder
     private func episodeRow(_ entry: HistoryEntry, key: String, episode: EpisodeProgress) -> some View {
         let status = downloads.status(for: episode.videoUrl)
-        HStack(spacing: 8) {
+        HStack(spacing: layout.spacing(8)) {
             if key == entry.episodeKey {
                 Image(systemName: "clock.fill")
-                    .font(.caption)
+                    .layoutFont(.caption)
                     .foregroundStyle(Color.accentColor)
             } else {
                 Image(systemName: "circle")
-                    .font(.caption2)
+                    .layoutFont(.caption2)
                     .foregroundStyle(.tertiary)
             }
             Button {
                 onOpenEpisode(entry, key)
             } label: {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: layout.spacing(3)) {
+                    HStack(spacing: layout.spacing(6)) {
                         Text(episode.episodeName.isEmpty ? key : episode.episodeName)
-                            .font(.callout)
+                            .layoutFont(.callout)
                             .lineLimit(1)
                         if episode.sourceInvalid {
                             Text(PlayerStrings.historyInvalidSource)
-                                .font(.caption2)
+                                .layoutFont(.caption2)
                                 .foregroundStyle(.orange)
                         }
                         Text(statusLabel(status))
-                            .font(.caption2)
+                            .layoutFont(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     if episode.durationMs > 0 {
@@ -255,7 +257,7 @@ public struct HistoryPanel: View {
                             watch: Float(episode.positionMs) / Float(episode.durationMs),
                             download: downloadFraction(episode)
                         )
-                        .frame(height: 3)
+                        .frame(height: max(2, layout.size(3)))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -264,7 +266,7 @@ public struct HistoryPanel: View {
             .buttonStyle(.plain)
             downloadButton(entry: entry, key: key, episode: episode, status: status)
         }
-        .padding(.vertical, 5)
+        .padding(.vertical, layout.padding(5))
         .contextMenu {
             Button(PlayerStrings.historyDownload) { onDownloadEpisode(entry, key) }
             if !episode.videoUrl.isEmpty {

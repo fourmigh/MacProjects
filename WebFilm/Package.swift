@@ -11,6 +11,7 @@ let package = Package(
         .package(path: "../PlayerKit"),
         .package(path: "../MovieDb"),
         .package(path: "../KeychainKit"),
+        .package(path: "../LayoutKit"),
     ],
     targets: [
         .executableTarget(
@@ -19,6 +20,7 @@ let package = Package(
                 .product(name: "PlayerKit", package: "PlayerKit"),
                 .product(name: "MovieDb", package: "MovieDb"),
                 .product(name: "KeychainKit", package: "KeychainKit"),
+                .product(name: "LayoutKit", package: "LayoutKit"),
             ]
         ),
     ]

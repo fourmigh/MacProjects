@@ -7,7 +7,13 @@ let package = Package(
     products: [
         .library(name: "PlayerKit", targets: ["PlayerKit"]),
     ],
+    dependencies: [
+        .package(path: "../LayoutKit"),
+    ],
     targets: [
-        .target(name: "PlayerKit"),
+        .target(
+            name: "PlayerKit",
+            dependencies: [.product(name: "LayoutKit", package: "LayoutKit")]
+        ),
     ]
 )

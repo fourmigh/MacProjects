@@ -1,27 +1,30 @@
 import SwiftUI
+import LayoutKit
 
 /// 播放器设置通用卡片容器（与 WebFilm 的设置卡片风格一致，可被任意宿主复用）。
 public struct PlayerSettingsCard<Content: View>: View {
     let content: () -> Content
+    @ObservedObject private var layout = LayoutMetrics.shared
 
     public init(@ViewBuilder content: @escaping () -> Content) {
         self.content = content
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: layout.spacing(8)) {
             content()
         }
-        .padding(16)
+        .padding(layout.padding(16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: layout.radius(10)))
+        .overlay(RoundedRectangle(cornerRadius: layout.radius(10)).stroke(Color.primary.opacity(0.08), lineWidth: 1))
     }
 }
 
 /// 默认播放器 + Wi-Fi 自动下载设置。
 public struct PlayerDefaultSettingView: View {
     @ObservedObject private var prefs = PlayerPreferences.shared
+    @ObservedObject private var layout = LayoutMetrics.shared
     private let onPlayerChanged: (() -> Void)?
 
     public init(onPlayerChanged: (() -> Void)? = nil) {
@@ -31,9 +34,9 @@ public struct PlayerDefaultSettingView: View {
     public var body: some View {
         PlayerSettingsCard {
             Text(PlayerStrings.playerSettingsTitle)
-                .font(.headline)
+                .layoutFont(.headline)
             Text(PlayerStrings.playerSettingsDesc)
-                .font(.caption)
+                .layoutFont(.caption)
                 .foregroundStyle(.secondary)
             Picker("", selection: Binding(
                 get: { prefs.defaultPlayer },
@@ -42,9 +45,9 @@ public struct PlayerDefaultSettingView: View {
                     onPlayerChanged?()
                 }
             )) {
-                Text(PlayerStrings.playerWeb).tag(PlayerType.web)
-                Text(PlayerStrings.playerInternal).tag(PlayerType.media3)
-                Text(PlayerStrings.playerExternal).tag(PlayerType.external)
+                Text(PlayerStrings.playerWeb).layoutFont(.body).tag(PlayerType.web)
+                Text(PlayerStrings.playerInternal).layoutFont(.body).tag(PlayerType.media3)
+                Text(PlayerStrings.playerExternal).layoutFont(.body).tag(PlayerType.external)
             }
             .labelsHidden()
             .pickerStyle(.segmented)
@@ -53,10 +56,11 @@ public struct PlayerDefaultSettingView: View {
                 get: { prefs.autoDownloadOnWifi },
                 set: { prefs.autoDownloadOnWifi = $0 }
             )) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: layout.spacing(2)) {
                     Text(PlayerStrings.autoDownloadTitle)
+                        .layoutFont(.body)
                     Text(PlayerStrings.autoDownloadDesc)
-                        .font(.caption)
+                        .layoutFont(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -68,21 +72,23 @@ public struct PlayerDefaultSettingView: View {
 /// 播放器手势开关：左半边亮度、右半边音量。
 public struct PlayerGestureSettingView: View {
     @ObservedObject private var prefs = PlayerPreferences.shared
+    @ObservedObject private var layout = LayoutMetrics.shared
 
     public init() {}
 
     public var body: some View {
         PlayerSettingsCard {
             Text(PlayerStrings.gestureSettingsTitle)
-                .font(.headline)
+                .layoutFont(.headline)
             Text(PlayerStrings.gestureSettingsDesc)
-                .font(.caption)
+                .layoutFont(.caption)
                 .foregroundStyle(.secondary)
             Toggle(isOn: Binding(
                 get: { prefs.gestureBrightnessEnabled },
                 set: { prefs.gestureBrightnessEnabled = $0 }
             )) {
                 Text(PlayerStrings.gestureBrightnessSetting)
+                    .layoutFont(.body)
             }
             .toggleStyle(.switch)
             Toggle(isOn: Binding(
@@ -90,6 +96,7 @@ public struct PlayerGestureSettingView: View {
                 set: { prefs.gestureVolumeEnabled = $0 }
             )) {
                 Text(PlayerStrings.gestureVolumeSetting)
+                    .layoutFont(.body)
             }
             .toggleStyle(.switch)
             Toggle(isOn: Binding(
@@ -97,6 +104,7 @@ public struct PlayerGestureSettingView: View {
                 set: { prefs.gestureSeekEnabled = $0 }
             )) {
                 Text(PlayerStrings.gestureSeekSetting)
+                    .layoutFont(.body)
             }
             .toggleStyle(.switch)
             Toggle(isOn: Binding(
@@ -104,6 +112,7 @@ public struct PlayerGestureSettingView: View {
                 set: { prefs.gestureDoubleTapEnabled = $0 }
             )) {
                 Text(PlayerStrings.gestureDoubleTapSetting)
+                    .layoutFont(.body)
             }
             .toggleStyle(.switch)
         }
@@ -113,6 +122,7 @@ public struct PlayerGestureSettingView: View {
 /// 主题强调色设置。
 public struct PlayerAccentSettingView: View {
     @ObservedObject private var prefs = PlayerPreferences.shared
+    @ObservedObject private var layout = LayoutMetrics.shared
 
     private static let options: [(key: String, fallback: String, argb: UInt32)] = [
         ("accent.blue", "蓝色", 0xFF5B8DEF),
@@ -129,29 +139,29 @@ public struct PlayerAccentSettingView: View {
     public var body: some View {
         PlayerSettingsCard {
             Text(PlayerStrings.accentTitle)
-                .font(.headline)
+                .layoutFont(.headline)
             Text(PlayerStrings.accentDesc)
-                .font(.caption)
+                .layoutFont(.caption)
                 .foregroundStyle(.secondary)
-            HStack(spacing: 12) {
+            HStack(spacing: layout.spacing(12)) {
                 ForEach(Array(Self.options.enumerated()), id: \.offset) { _, option in
                     Button {
                         prefs.accentColor = option.argb
                     } label: {
                         Circle()
                             .fill(Color(argb: option.argb))
-                            .frame(width: 24, height: 24)
+                            .frame(width: layout.size(24), height: layout.size(24))
                             .overlay(
                                 Circle()
                                     .stroke(Color.white, lineWidth: prefs.accentColor == option.argb ? 2.5 : 0)
-                                    .padding(-4)
+                                    .padding(-layout.size(4))
                             )
                     }
                     .buttonStyle(.plain)
                     .help(PlayerStrings.t(option.key, option.fallback))
                 }
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, layout.padding(4))
         }
     }
 }

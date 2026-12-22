@@ -37,7 +37,7 @@ Android 版 [`WebFilm`](../../AndroidProjects/WebFilm) 的原生 macOS 移植：
 
 ```
 WebFilm/
-├── Package.swift              # 依赖同级 ../PlayerKit、../MovieDb 与 ../KeychainKit
+├── Package.swift              # 依赖同级 ../PlayerKit、../MovieDb、../KeychainKit 与 ../LayoutKit
 ├── app.json                   # AppInstaller 打包声明
 ├── Sources/WebFilm/           # BrowserController、ContentView、MineView、PageInjector 等
 ├── Resources/
@@ -51,7 +51,8 @@ WebFilm/
 
 - [`../PlayerKit`](../PlayerKit/README.md)：历史、设置、播放器、下载与本地媒体服务；
 - [`../MovieDb`](../MovieDb/README.md)：TMDb 系列解析与缓存；
-- [`../KeychainKit`](../KeychainKit/README.md)：TMDb Key 等敏感数据的 Keychain 读写与迁移。
+- [`../KeychainKit`](../KeychainKit/README.md)：TMDb Key 等敏感数据的 Keychain 读写与迁移；
+- [`../LayoutKit`](../LayoutKit/README.md)：界面控件按窗口大小与黄金比例缩放，播放器控件放大比例约为普通界面的一半。
 
 ## 构建与运行
 

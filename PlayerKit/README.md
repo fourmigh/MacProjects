@@ -13,6 +13,8 @@ Android 版 [`PlayerKit`](../../AndroidProjects/PlayerKit) 播放器模块的原
 .product(name: "PlayerKit", package: "PlayerKit")
 ```
 
+PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器界面与设置组件会随窗口尺寸缩放（播放器缩放比例约为普通界面的一半）。
+
 要求 macOS 13+，`swift-tools-version:5.9`。
 
 ## 对外接口

@@ -3,6 +3,7 @@ import AVFoundation
 import AVKit
 import Combine
 import SwiftUI
+import LayoutKit
 
 /// 一次内置播放会话：管理 AVPlayer、播放列表切集、进度回传。
 @MainActor
@@ -1072,6 +1073,7 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
 /// 嵌入式播放器视图：由宿主放在主窗口里，不再创建独立 NSWindow。
 public struct PlayerView: View {
     @ObservedObject public var session: PlayerSession
+    @ObservedObject private var layout = LayoutMetrics.shared
 
     public init(session: PlayerSession) {
         self._session = ObservedObject(wrappedValue: session)
@@ -1129,12 +1131,12 @@ public struct PlayerView: View {
 
             if let hint = session.gestureHint {
                 Text(hint)
-                    .font(.title3.weight(.semibold))
+                    .font(.system(size: layout.font(.title3, player: true), weight: .semibold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, layout.padding(16, player: true))
+                    .padding(.vertical, layout.padding(9, player: true))
                     .background(Color.black.opacity(0.72), in: Capsule())
-                    .padding(.top, 64)
+                    .padding(.top, layout.size(64, player: true))
                     .allowsHitTesting(false)
             }
 
@@ -1157,17 +1159,17 @@ public struct PlayerView: View {
     }
 
     private var topBarContent: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: layout.spacing(12, player: true)) {
             // 左侧信息区：只占剩余空间并裁剪，片名过长时尾部省略，不覆盖右侧控件
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: layout.spacing(8, player: true)) {
+                VStack(alignment: .leading, spacing: layout.spacing(2, player: true)) {
                     Text(session.title)
-                        .font(.headline)
+                        .font(.system(size: layout.font(.headline, player: true), weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if let episode = session.currentEpisode {
                         Text(episode.name)
-                            .font(.caption)
+                            .font(.system(size: layout.font(.caption, player: true)))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -1176,11 +1178,11 @@ public struct PlayerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let statusText {
                     Text(statusText)
-                        .font(.caption)
+                        .font(.system(size: layout.font(.caption, player: true)))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .padding(.horizontal, layout.padding(8, player: true))
+                        .padding(.vertical, layout.padding(3, player: true))
                         .background(Color.white.opacity(0.12), in: Capsule())
                 }
             }
@@ -1189,10 +1191,10 @@ public struct PlayerView: View {
             .layoutPriority(0)
 
             // 右侧控件固定尺寸且更高优先级，始终完整显示在左侧之上；按钮尺寸接近原生控制条
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
+            HStack(spacing: layout.spacing(8, player: true)) {
+                HStack(spacing: layout.spacing(5, player: true)) {
                     Image(systemName: "sun.max.fill")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: layout.smallIconSize(player: true), weight: .medium))
                     Slider(
                         value: Binding(
                             get: { Double(session.brightness) },
@@ -1200,13 +1202,13 @@ public struct PlayerView: View {
                         ),
                         in: 0...1
                     )
-                    .frame(width: 72)
+                    .frame(width: layout.size(72, player: true))
                     .controlSize(.regular)
                     .help(PlayerStrings.playerBrightness)
                 }
-                HStack(spacing: 5) {
+                HStack(spacing: layout.spacing(5, player: true)) {
                     Image(systemName: session.volume <= 0.005 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: layout.smallIconSize(player: true), weight: .medium))
                     Slider(
                         value: Binding(
                             get: { Double(session.volume) },
@@ -1214,7 +1216,7 @@ public struct PlayerView: View {
                         ),
                         in: 0...1
                     )
-                    .frame(width: 72)
+                    .frame(width: layout.size(72, player: true))
                     .controlSize(.regular)
                     .help(PlayerStrings.playerVolume)
                 }
@@ -1233,9 +1235,9 @@ public struct PlayerView: View {
                         }
                     } label: {
                         Label(PlayerStrings.playerEpisodes, systemImage: "list.bullet")
-                            .font(.system(size: 14, weight: .medium))
-                            .padding(.horizontal, 8)
-                            .frame(height: 32)
+                            .font(.system(size: layout.font(.body, player: true), weight: .medium))
+                            .padding(.horizontal, layout.padding(8, player: true))
+                            .frame(height: layout.size(32, player: true))
                             .background(Color.white.opacity(0.08), in: Capsule())
                     }
                     .menuStyle(.borderlessButton)
@@ -1255,9 +1257,9 @@ public struct PlayerView: View {
                     }
                 } label: {
                     Text(speedLabel(session.speed))
-                        .font(.system(size: 14, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .frame(height: 32)
+                        .font(.system(size: layout.font(.body, player: true), weight: .medium))
+                        .padding(.horizontal, layout.padding(10, player: true))
+                        .frame(height: layout.size(32, player: true))
                         .background(Color.white.opacity(0.08), in: Capsule())
                 }
                 .menuStyle(.borderlessButton)
@@ -1266,8 +1268,8 @@ public struct PlayerView: View {
                     session.togglePictureInPicture()
                 } label: {
                     Image(systemName: session.isPictureInPictureActive ? "pip.exit" : "pip.enter")
-                        .font(.system(size: 17, weight: .medium))
-                        .frame(width: 34, height: 34)
+                        .font(.system(size: layout.iconSize(player: true), weight: .medium))
+                        .frame(width: layout.size(34, player: true), height: layout.size(34, player: true))
                         .background(Color.white.opacity(0.08), in: Circle())
                         .contentShape(Circle())
                 }
@@ -1281,8 +1283,8 @@ public struct PlayerView: View {
                     Image(systemName: session.isFullscreen
                         ? "arrow.down.right.and.arrow.up.left"
                         : "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 16, weight: .medium))
-                        .frame(width: 34, height: 34)
+                        .font(.system(size: layout.size(16, player: true), weight: .medium))
+                        .frame(width: layout.size(34, player: true), height: layout.size(34, player: true))
                         .background(Color.white.opacity(0.08), in: Circle())
                         .contentShape(Circle())
                 }
@@ -1292,8 +1294,8 @@ public struct PlayerView: View {
                     session.onClose?()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 34, height: 34)
+                        .font(.system(size: layout.size(16, player: true), weight: .semibold))
+                        .frame(width: layout.size(34, player: true), height: layout.size(34, player: true))
                         .background(Color.white.opacity(0.08), in: Circle())
                         .contentShape(Circle())
                 }
@@ -1303,52 +1305,55 @@ public struct PlayerView: View {
             .fixedSize(horizontal: true, vertical: false)
             .layoutPriority(1)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, layout.padding(12, player: true))
+        .padding(.vertical, layout.padding(10, player: true))
         .frame(maxWidth: .infinity)
         .background(Color.black.opacity(Double(min(max(PlayerEvents.overlayAlpha, 0.35), 1))))
     }
 
     private var waitingOverlay: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: layout.spacing(12, player: true)) {
             if case .paused = session.downloadStatus {
                 Image(systemName: "pause.circle")
-                    .font(.system(size: 34))
+                    .font(.system(size: layout.size(34, player: true)))
                 Text(PlayerStrings.playerStatusPaused)
-                    .font(.headline)
+                    .font(.system(size: layout.font(.headline, player: true), weight: .semibold))
                 Button(PlayerStrings.playerResumeDownload) {
                     session.resumeCurrentDownload()
                 }
+                .font(.system(size: layout.font(.body, player: true)))
                 .buttonStyle(.borderedProminent)
             } else {
                 ProgressView()
                     .controlSize(.large)
                 Text(statusText ?? PlayerStrings.playerStatusPreparing)
-                    .font(.headline)
+                    .font(.system(size: layout.font(.headline, player: true), weight: .semibold))
                 if case .downloading(let percent, _) = session.downloadStatus {
                     ProgressView(value: Double(max(0, min(percent, 1))))
-                        .frame(width: 180)
+                        .frame(width: layout.size(180, player: true))
                 }
             }
         }
-        .padding(24)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .padding(layout.padding(24, player: true))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: layout.radius(12, player: true)))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func errorOverlay(message: String) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: layout.spacing(8, player: true)) {
             Image(systemName: "exclamationmark.triangle")
-                .font(.largeTitle)
+                .font(.system(size: layout.size(32, player: true)))
             Text(message)
+                .font(.system(size: layout.font(.body, player: true)))
                 .multilineTextAlignment(.center)
             Button(PlayerStrings.playerRetry) {
                 session.retryCurrent()
             }
+            .font(.system(size: layout.font(.body, player: true)))
             .buttonStyle(.borderedProminent)
         }
-        .padding(24)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .padding(layout.padding(24, player: true))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: layout.radius(12, player: true)))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

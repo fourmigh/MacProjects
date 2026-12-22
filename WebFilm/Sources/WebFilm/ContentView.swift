@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import PlayerKit
+import LayoutKit
 
 struct WebViewContainer: NSViewRepresentable {
     let webView: WKWebView
@@ -16,10 +17,14 @@ struct ContentView: View {
     @ObservedObject var controller = BrowserController.shared
     @ObservedObject var prefs = PlayerPreferences.shared
     @ObservedObject var playerHost = PlayerHost.shared
+    @ObservedObject var layout = LayoutMetrics.shared
 
     private var bottomItems: [NavItem] { controller.bottomNavItems() }
     private var navEmpty: Bool { controller.navReady && bottomItems.isEmpty }
     private var showSearchHome: Bool { navEmpty && !controller.searchResult }
+    private var bottomInset: CGFloat {
+        controller.navReady ? layout.bottomBarHeight + layout.spacing(6) : 0
+    }
 
     private var currentLabel: String {
         if let item = bottomItems.first(where: { $0.path == controller.selectedPath }) {
@@ -29,62 +34,12 @@ struct ContentView: View {
     }
 
     var body: some View {
-        ZStack {
-            Color(red: 0.055, green: 0.055, blue: 0.07)
-                .ignoresSafeArea()
-
-            VStack(spacing: 0) {
-                topBar
-                if controller.progress >= 1 && controller.progress < 100 {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Color.white.opacity(0.08)
-                            Color(argb: prefs.accentColor)
-                                .frame(width: geo.size.width * CGFloat(controller.progress) / 100)
-                        }
-                    }
-                    .frame(height: 2)
+        GeometryReader { geo in
+            playerRoot
+                .onAppear { layout.update(windowSize: geo.size) }
+                .onChange(of: geo.size) { newSize in
+                    layout.update(windowSize: newSize)
                 }
-
-                ZStack(alignment: .bottom) {
-                    WebViewContainer(webView: controller.webView)
-                        .opacity(controller.showMine || showSearchHome ? 0 : 1)
-                        .allowsHitTesting(!(controller.showMine || showSearchHome))
-
-                    if showSearchHome {
-                        SearchHomeView(controller: controller)
-                            .padding(.bottom, controller.navReady ? 64 : 0)
-                    }
-
-                    if controller.showMine {
-                        MineView(controller: controller)
-                            .padding(.bottom, controller.navReady ? 64 : 0)
-                    }
-
-                    if controller.navReady {
-                        bottomBar
-                    }
-
-                    if let toast = controller.toastMessage {
-                        Text(toast)
-                            .font(.callout)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 8))
-                            .padding(.horizontal, 24)
-                            .padding(.bottom, (controller.navReady ? 54 : 0) + 18)
-                            .transition(.opacity)
-                    }
-                }
-            }
-
-            if let session = playerHost.session {
-                PlayerView(session: session)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
-                    .zIndex(10)
-            }
         }
         .preferredColorScheme(.dark)
         .onExitCommand {
@@ -95,10 +50,13 @@ struct ContentView: View {
         .accentColor(Color(argb: prefs.accentColor))
         .onAppear {
             controller.refreshUserScripts()
-            controller.setContentBottomInset(controller.navReady ? 64 : 0)
+            controller.setContentBottomInset(bottomInset)
         }
-        .onChange(of: controller.navReady) { ready in
-            controller.setContentBottomInset(ready ? 64 : 0)
+        .onChange(of: controller.navReady) { _ in
+            controller.setContentBottomInset(bottomInset)
+        }
+        .onChange(of: layout.bottomBarHeight) { _ in
+            controller.setContentBottomInset(bottomInset)
         }
         .sheet(isPresented: Binding(
             get: { controller.showSearchDialog },
@@ -114,33 +72,94 @@ struct ContentView: View {
         }
     }
 
+    private var playerRoot: some View {
+        ZStack {
+            Color(red: 0.055, green: 0.055, blue: 0.07)
+                .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                topBar
+                if controller.progress >= 1 && controller.progress < 100 {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Color.white.opacity(0.08)
+                            Color(argb: prefs.accentColor)
+                                .frame(width: geo.size.width * CGFloat(controller.progress) / 100)
+                        }
+                    }
+                    .frame(height: max(2, layout.size(2)))
+                }
+
+                ZStack(alignment: .bottom) {
+                    WebViewContainer(webView: controller.webView)
+                        .opacity(controller.showMine || showSearchHome ? 0 : 1)
+                        .allowsHitTesting(!(controller.showMine || showSearchHome))
+
+                    if showSearchHome {
+                        SearchHomeView(controller: controller)
+                            .padding(.bottom, bottomInset)
+                    }
+
+                    if controller.showMine {
+                        MineView(controller: controller)
+                            .padding(.bottom, bottomInset)
+                    }
+
+                    if controller.navReady {
+                        bottomBar
+                    }
+
+                    if let toast = controller.toastMessage {
+                        Text(toast)
+                            .layoutFont(.callout)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, layout.padding(14))
+                            .padding(.vertical, layout.padding(8))
+                            .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: layout.radius(8)))
+                            .padding(.horizontal, layout.padding(24))
+                            .padding(.bottom, (controller.navReady ? max(0, layout.bottomBarHeight - 4) : 0) + layout.spacing(18))
+                            .transition(.opacity)
+                    }
+                }
+            }
+
+            if let session = playerHost.session {
+                PlayerView(session: session)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                    .zIndex(10)
+            }
+        }
+    }
+
     // MARK: - 顶栏
 
     private var topBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: layout.spacing(10)) {
             if !controller.showMine && !showSearchHome {
                 Button {
                     controller.handleBack()
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .medium))
-                        .frame(width: 28, height: 28)
+                        .font(.system(size: layout.size(15), weight: .medium))
+                        .frame(width: layout.size(28), height: layout.size(28))
                 }
                 .buttonStyle(.plain)
                 .help(L("topbar.back", "返回"))
             }
             Text(titleText)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: layout.font(.headline), weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Spacer(minLength: 12)
+            Spacer(minLength: layout.spacing(12))
             if !controller.showMine && !showSearchHome {
                 Button {
                     controller.searchDialogKeyword = ""
                     controller.showSearchDialog = true
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .frame(width: 28, height: 28)
+                        .font(.system(size: layout.size(15)))
+                        .frame(width: layout.size(28), height: layout.size(28))
                 }
                 .buttonStyle(.plain)
                 .help(L("topbar.search", "搜索"))
@@ -149,7 +168,8 @@ struct ContentView: View {
                     controller.reload()
                 } label: {
                     Image(systemName: "arrow.clockwise")
-                        .frame(width: 28, height: 28)
+                        .font(.system(size: layout.size(15)))
+                        .frame(width: layout.size(28), height: layout.size(28))
                 }
                 .buttonStyle(.plain)
                 .help(L("topbar.reload", "刷新"))
@@ -163,15 +183,16 @@ struct ContentView: View {
                         }
                     } label: {
                         Image(systemName: "list.bullet.rectangle")
-                            .frame(width: 28, height: 28)
+                            .font(.system(size: layout.size(15)))
+                            .frame(width: layout.size(28), height: layout.size(28))
                     }
                     .buttonStyle(.plain)
                     .help(L("topbar.lines", "视频线路"))
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 44)
+        .padding(.horizontal, layout.padding(12))
+        .frame(height: layout.topBarHeight)
         .background(Color(red: 0.085, green: 0.085, blue: 0.11))
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
@@ -223,7 +244,7 @@ struct ContentView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 58)
+        .frame(height: layout.bottomBarHeight)
         .background(Color(red: 0.075, green: 0.075, blue: 0.1).opacity(Double(controller.overlayAlpha)))
         .overlay(alignment: .top) {
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
@@ -237,16 +258,16 @@ struct ContentView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            VStack(spacing: layout.spacing(3)) {
                 Image(systemName: icon)
-                    .font(.system(size: 17, weight: selected ? .semibold : .regular))
+                    .font(.system(size: layout.iconSize(), weight: selected ? .semibold : .regular))
                 Text(label)
-                    .font(.system(size: 11))
+                    .font(.system(size: layout.font(.caption)))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 58)
+            .frame(height: layout.bottomBarHeight)
             .foregroundStyle(selected ? Color(argb: prefs.accentColor) : Color.white.opacity(0.65))
             .contentShape(Rectangle())
         }
@@ -272,6 +293,7 @@ struct ContentView: View {
 
 struct SearchHomeView: View {
     @ObservedObject var controller: BrowserController
+    @ObservedObject var layout = LayoutMetrics.shared
 
     private func submit() {
         let keyword = controller.searchHomeKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -283,32 +305,36 @@ struct SearchHomeView: View {
         VStack(spacing: 0) {
             Spacer()
             Text(L("app.displayName", "WebFilm"))
-                .font(.system(size: 28, weight: .bold))
+                .font(.system(size: layout.font(.largeTitle), weight: .bold))
                 .foregroundStyle(.white)
             Text(L("search.subtitle", "输入片名或演员，搜索影视资源"))
-                .font(.callout)
+                .font(.system(size: layout.font(.callout)))
                 .foregroundStyle(.secondary)
-                .padding(.top, 8)
-            HStack(spacing: 8) {
+                .padding(.top, layout.spacing(8))
+            HStack(spacing: layout.spacing(8)) {
                 TextField(L("search.placeholder", "输入片名或演员"), text: $controller.searchHomeKeyword)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 15))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                    .font(.system(size: layout.font(.body)))
+                    .padding(.horizontal, layout.padding(12))
+                    .frame(height: layout.controlHeight())
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: layout.radius(8)))
+                    .overlay(RoundedRectangle(cornerRadius: layout.radius(8)).stroke(Color.white.opacity(0.12), lineWidth: 1))
                     .onSubmit { submit() }
                 Button {
                     submit()
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .frame(width: 36, height: 36)
+                        .font(.system(size: layout.iconSize(), weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: layout.controlHeight(), height: layout.controlHeight())
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: layout.radius(8)))
+                        .contentShape(RoundedRectangle(cornerRadius: layout.radius(8)))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
                 .help(L("search.action", "搜索"))
             }
-            .frame(maxWidth: 460)
-            .padding(.top, 22)
+            .frame(maxWidth: layout.size(460))
+            .padding(.top, layout.padding(22))
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -320,6 +346,7 @@ struct SearchHomeView: View {
 
 struct SearchDialogView: View {
     @ObservedObject var controller: BrowserController
+    @ObservedObject var layout = LayoutMetrics.shared
 
     private func submit() {
         let keyword = controller.searchDialogKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -331,26 +358,32 @@ struct SearchDialogView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: layout.spacing(14)) {
             Text(L("search.dialog.title", "搜索影片"))
-                .font(.headline)
+                .layoutFont(.headline)
             TextField(L("search.placeholder", "输入片名或演员"), text: $controller.searchDialogKeyword)
                 .textFieldStyle(.roundedBorder)
+                .font(.system(size: layout.font(.body)))
+                .frame(height: layout.controlHeight())
                 .onSubmit { submit() }
-            HStack {
+            HStack(spacing: layout.spacing(8)) {
                 Spacer()
                 Button(L("common.cancel", "取消")) {
                     controller.showSearchDialog = false
                 }
+                .layoutFont(.body)
+                .frame(minHeight: layout.controlHeight())
                 Button(L("search.action", "搜索")) {
                     submit()
                 }
+                .layoutFont(.body)
+                .frame(minHeight: layout.controlHeight())
                 .buttonStyle(.borderedProminent)
                 .disabled(controller.searchDialogKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(20)
-        .frame(width: 380)
+        .padding(layout.padding(20))
+        .frame(width: layout.size(380))
     }
 }
 
@@ -359,6 +392,7 @@ struct SearchDialogView: View {
 struct LinesSheetView: View {
     @ObservedObject var controller: BrowserController
     @ObservedObject var prefs = PlayerPreferences.shared
+    @ObservedObject var layout = LayoutMetrics.shared
 
     private func select(_ line: VideoLine) {
         switch prefs.defaultPlayer {
@@ -375,29 +409,29 @@ struct LinesSheetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: layout.spacing(4)) {
                 Text(L("lines.title", "视频线路"))
-                    .font(.title3.bold())
+                    .font(.system(size: layout.font(.title3), weight: .bold))
                 Text(L("lines.subtitle", "选择一集，再选择用哪种方式播放。"))
-                    .font(.caption)
+                    .layoutFont(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, layout.padding(16))
+            .padding(.vertical, layout.padding(12))
             Divider()
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(controller.lines, id: \.identity) { line in
-                        HStack(spacing: 10) {
+                        HStack(spacing: layout.spacing(10)) {
                             Button {
                                 select(line)
                             } label: {
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: layout.spacing(3)) {
                                     Text(line.name + (line.current ? "  ·  \(L("lines.current", "当前"))" : ""))
-                                        .font(.body)
+                                        .layoutFont(.body)
                                         .lineLimit(1)
                                     Text(hostText(line.url))
-                                        .font(.caption)
+                                        .layoutFont(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
@@ -410,21 +444,22 @@ struct LinesSheetView: View {
                                 controller.downloadLine(line)
                             } label: {
                                 Image(systemName: "arrow.down.circle")
-                                    .font(.system(size: 16))
+                                    .font(.system(size: layout.iconSize()))
+                                    .frame(width: layout.controlHeight(), height: layout.controlHeight())
                             }
                             .buttonStyle(.plain)
                             .help(L("lines.download", "下载"))
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
+                        .padding(.horizontal, layout.padding(16))
+                        .padding(.vertical, layout.padding(9))
                         Divider()
                     }
                 }
             }
-            .frame(minHeight: 200, maxHeight: 420)
+            .frame(minHeight: layout.size(200), maxHeight: layout.size(420))
         }
-        .frame(width: 500)
-        .padding(.bottom, 8)
+        .frame(width: layout.size(500))
+        .padding(.bottom, layout.padding(8))
     }
 
     private func hostText(_ url: String) -> String {
