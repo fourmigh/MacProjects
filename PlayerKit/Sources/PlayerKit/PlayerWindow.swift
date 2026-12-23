@@ -746,7 +746,8 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             }
             let inverted = event.isDirectionInvertedFromDevice
             let deltaY = inverted ? -event.scrollingDeltaY : event.scrollingDeltaY
-            let deltaX = inverted ? -event.scrollingDeltaX : event.scrollingDeltaX
+            // 横向：向右滑快进、向左滑快退（与系统自然滚动方向补偿后取反）
+            let deltaX = inverted ? event.scrollingDeltaX : -event.scrollingDeltaX
             if deltaX == 0 && deltaY == 0 { return nil }
 
             session.showControls(autoHideAfter: 3.0)
