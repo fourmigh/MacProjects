@@ -51,6 +51,7 @@ open AppInstaller.app                # 左侧列项目文件夹；右侧按“�
 - 安装器会先检查 `app.json` 里的 `ready` 文件，不齐时自动跑 `setup` 脚本，再统一生成 `.app`、ad-hoc 签名并校验，
   先结束同 Bundle ID 的运行中应用，再用临时目录整体替换 `apps/` 里的旧版本；构建失败不会破坏已有版本。
 - 命令行 `--build <目录>` 末尾的旧参数 `--install` 会兼容忽略；`--list` 查看项目文件夹及构建状态，`--help` 查看用法。
+- 在 OpenCode 的项目会话里也可以输入 `/install`（由 [opencode-toolkit](https://github.com/fourmigh/opencode-toolkit) 提供）：自动找到本仓库的 `AppInstaller.app` 构建当前项目到 `apps/`，成功后默认 `open` 打开；`/install --no-open` 只安装不打开。
 
 ## 系统权限入口（通用）
 
