@@ -15,5 +15,11 @@ let package = Package(
             name: "PlayerKit",
             dependencies: [.product(name: "LayoutKit", package: "LayoutKit")]
         ),
+        // 命令行工具链不带 XCTest，用独立可执行程序做自测：swift run PlayerKitSelfTest
+        .executableTarget(
+            name: "PlayerKitSelfTest",
+            dependencies: ["PlayerKit"],
+            path: "Tests/PlayerKitSelfTest"
+        ),
     ]
 )

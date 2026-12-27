@@ -25,6 +25,12 @@
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>用于在同一 Wi-Fi 下与 Android 版 WebFilm 同步观看历史。</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_webfilm-sync._tcp</string>
+    </array>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>

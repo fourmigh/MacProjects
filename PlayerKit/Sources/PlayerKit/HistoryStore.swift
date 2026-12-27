@@ -4,6 +4,8 @@ import Foundation
 /// JSON 结构与 Android 端 SharedPreferences 里的结构保持一致。
 public final class HistoryStore {
     private let fileURL: URL
+    /// 删除标记与清空时间单独存一个文件，history.json 的数组结构保持不变。
+    private let syncFileURL: URL
     private let lock = NSLock()
     private static let maxEntries = 100
 
@@ -14,6 +16,7 @@ public final class HistoryStore {
         ).first!.appendingPathComponent("WebFilm", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         self.fileURL = base.appendingPathComponent("history.json")
+        self.syncFileURL = base.appendingPathComponent("history-sync.json")
     }
 
     // MARK: - 读写
@@ -29,6 +32,10 @@ public final class HistoryStore {
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return []
         }
+        return parseEntriesArray(array)
+    }
+
+    private func parseEntriesArray(_ array: [[String: Any]]) -> [HistoryEntry] {
         var result: [HistoryEntry] = []
         for item in array {
             let url = item["url"] as? String ?? ""
@@ -122,7 +129,9 @@ public final class HistoryStore {
             videoUrl: videoUrl.isEmpty ? (existing?.videoUrl ?? "") : videoUrl,
             lastPlayer: current.lastPlayer,
             sources: existing?.sources ?? [],
-            order: existing?.order ?? 0
+            order: existing?.order ?? 0,
+            sourceInvalid: existing?.sourceInvalid ?? false,
+            qualityRank: existing?.qualityRank ?? 0
         )
         var episodes = current.episodes
         if targetKey != episodeKey { episodes.removeValue(forKey: episodeKey) }
@@ -235,7 +244,8 @@ public final class HistoryStore {
             sources = sources.filter { !$0.videoUrl.isEmpty }
             var seenSid = Set<String>()
             sources = sources.filter { seenSid.insert($0.sid).inserted }
-            var progress = existing ?? EpisodeProgress(positionMs: 0, durationMs: 0, updatedAt: now)
+            // 新预填、没看过的集 updatedAt 写 0，避免同步时盖掉另一端的真实进度。
+            var progress = existing ?? EpisodeProgress(positionMs: 0, durationMs: 0, updatedAt: 0)
             progress.episodeName = seed.name
             progress.url = buildEpisodeUrl(pageUrl, seed.id)
             progress.videoUrl = seed.videoUrl.isEmpty ? (existing?.videoUrl ?? "") : seed.videoUrl
@@ -412,10 +422,12 @@ public final class HistoryStore {
         saveUnlocked(list)
     }
 
+    /// 删除整部剧：写条目级墓碑，防止被另一端的旧记录带回来。
     public func remove(key: String) {
         lock.lock()
         defer { lock.unlock() }
         saveUnlocked(loadUnlocked().filter { $0.key != key })
+        addTombstoneUnlocked(key)
     }
 
     public func setSeries(key: String, seriesId: Int, seriesName: String, seriesOrder: Int = 0) {
@@ -597,9 +609,12 @@ public final class HistoryStore {
         let current = list[index]
         var episodes = current.episodes
         episodes.removeValue(forKey: episodeKey)
+        let now = nowMs()
         if episodes.isEmpty {
             list.remove(at: index)
             saveUnlocked(list)
+            addTombstoneUnlocked(key, at: now)
+            addTombstoneUnlocked(HistoryMerge.tombstoneKey(entryKey: key, episodeKey: episodeKey), at: now)
             return
         }
         let nextCurrentKey: String
@@ -619,6 +634,7 @@ public final class HistoryStore {
         entry.updatedAt = next?.updatedAt ?? current.updatedAt
         list[index] = entry
         saveUnlocked(list)
+        addTombstoneUnlocked(HistoryMerge.tombstoneKey(entryKey: key, episodeKey: episodeKey), at: now)
     }
 
     /// 把某一集替换成新的站点源，保留观看进度。
@@ -668,6 +684,10 @@ public final class HistoryStore {
         next.episodes = episodes
         list[index] = next
         saveUnlocked(list)
+        // 旧集 key 已被新源替代：写墓碑，避免另一端把失效的旧集合并回来。
+        if !oldEpisodeKey.isEmpty && oldEpisodeKey != newEpisodeKey {
+            addTombstoneUnlocked(HistoryMerge.tombstoneKey(entryKey: key, episodeKey: oldEpisodeKey), at: episode.updatedAt)
+        }
         return true
     }
 
@@ -683,10 +703,107 @@ public final class HistoryStore {
         saveUnlocked(list)
     }
 
+    /// 清空历史：记下清空时间，比它旧的另一端记录不会再被合并回来。
     public func clear() {
         lock.lock()
         defer { lock.unlock() }
         try? FileManager.default.removeItem(at: fileURL)
+        saveSyncMetaUnlocked(deleted: [:], clearedAt: nowMs())
+    }
+
+    // MARK: - 同步
+
+    /// 当前历史的完整快照（条目 + 墓碑 + 清空时间）。
+    public func snapshot() -> HistorySnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        return snapshotUnlocked()
+    }
+
+    /// 与另一端快照合并：结果写回本地并返回。
+    public func mergeRemote(_ remote: HistorySnapshot) -> HistorySnapshot {
+        lock.lock()
+        defer { lock.unlock() }
+        let merged = HistoryMerge.merge(a: snapshotUnlocked(), b: remote)
+        saveUnlocked(merged.entries)
+        saveSyncMetaUnlocked(deleted: merged.deleted, clearedAt: merged.clearedAt)
+        return merged
+    }
+
+    /// 解析同步快照 JSON；格式与 Android 端一致。
+    public func decodeSnapshot(from data: Data) -> HistorySnapshot? {
+        guard !data.isEmpty else { return nil }
+        guard let root = try? JSONSerialization.jsonObject(with: data) else { return nil }
+        if let array = root as? [[String: Any]] {
+            lock.lock()
+            defer { lock.unlock() }
+            return HistorySnapshot(entries: parseEntriesArray(array))
+        }
+        guard let object = root as? [String: Any] else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        let entries = parseEntriesArray(object["history"] as? [[String: Any]] ?? [])
+        var deleted: [String: Int64] = [:]
+        if let rawDeleted = object["deleted"] as? [String: Any] {
+            for (key, value) in rawDeleted {
+                deleted[key] = int64(value)
+            }
+        }
+        return HistorySnapshot(
+            entries: entries,
+            deleted: deleted,
+            clearedAt: int64(object["clearedAt"])
+        )
+    }
+
+    /// 编码同步快照 JSON：条目字段与 history.json 相同，外面带 format/version/deleted/clearedAt。
+    public func encodeSnapshot(_ snapshot: HistorySnapshot) -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        let payload: [String: Any] = [
+            "format": "webfilm-history",
+            "version": 1,
+            "clearedAt": snapshot.clearedAt,
+            "deleted": snapshot.deleted,
+            "history": entriesJson(snapshot.entries),
+        ]
+        return (try? JSONSerialization.data(withJSONObject: payload, options: [])) ?? Data()
+    }
+
+    private func snapshotUnlocked() -> HistorySnapshot {
+        let meta = loadSyncMetaUnlocked()
+        return HistorySnapshot(
+            entries: loadUnlocked(),
+            deleted: meta.deleted,
+            clearedAt: meta.clearedAt
+        )
+    }
+
+    private func loadSyncMetaUnlocked() -> (deleted: [String: Int64], clearedAt: Int64) {
+        guard let data = try? Data(contentsOf: syncFileURL),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ([:], 0)
+        }
+        var deleted: [String: Int64] = [:]
+        if let raw = object["deleted"] as? [String: Any] {
+            for (key, value) in raw {
+                deleted[key] = int64(value)
+            }
+        }
+        return (deleted, int64(object["clearedAt"]))
+    }
+
+    private func saveSyncMetaUnlocked(deleted: [String: Int64], clearedAt: Int64) {
+        let payload: [String: Any] = ["clearedAt": clearedAt, "deleted": deleted]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []) else { return }
+        try? data.write(to: syncFileURL, options: .atomic)
+    }
+
+    private func addTombstoneUnlocked(_ key: String, at time: Int64? = nil) {
+        var meta = loadSyncMetaUnlocked()
+        let now = time ?? nowMs()
+        meta.deleted[key] = max(now, meta.deleted[key] ?? 0)
+        saveSyncMetaUnlocked(deleted: meta.deleted, clearedAt: meta.clearedAt)
     }
 
     // MARK: - JSON 序列化
@@ -753,8 +870,8 @@ public final class HistoryStore {
         return json
     }
 
-    private func saveUnlocked(_ entries: [HistoryEntry]) {
-        let array: [[String: Any]] = entries.map { entry in
+    private func entriesJson(_ entries: [HistoryEntry]) -> [[String: Any]] {
+        entries.map { entry in
             [
                 "key": entry.key,
                 "title": entry.title,
@@ -772,7 +889,10 @@ public final class HistoryStore {
                 "seriesOrder": entry.seriesOrder,
             ]
         }
-        guard let data = try? JSONSerialization.data(withJSONObject: array, options: []) else { return }
+    }
+
+    private func saveUnlocked(_ entries: [HistoryEntry]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: entriesJson(entries), options: []) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
 

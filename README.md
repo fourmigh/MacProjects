@@ -28,6 +28,7 @@
 | [`KeychainKit/`](KeychainKit/README.md) | 共享库 | Swift Package：系统 Keychain 读写与 UserDefaults 明文迁移，供各应用复用 | 共享库 |
 | [`LayoutKit/`](LayoutKit/README.md) | 共享库 | Swift Package：按窗口尺寸与黄金比例统一缩放控件、字体、间距；播放器使用较缓的缩放比例 | 共享库 |
 | [`MovieDb/`](MovieDb/README.md) | 共享库 | Swift Package：TMDb 系列电影查询、标题清洗与本地缓存 | 共享库 |
+| [`LanLink/`](LanLink/README.md) | 共享库 | Swift Package：局域网加密通道（Bonjour 广播、数字比对配对、长期公钥固定、AES-256-GCM 路由收发），与 Android 版线协议一致；WebFilm 用它与手机同步观看历史 | 共享库 |
 
 ## 根目录应用安装器（通用）
 

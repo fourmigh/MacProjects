@@ -26,6 +26,12 @@ final class SettingsStore {
         set { defaults.set(newValue, forKey: Key.adBlock) }
     }
 
+    /// 局域网历史同步服务开关（NID 在 HistorySyncService，这里只做读取兼容）。
+    var lanSyncEnabled: Bool {
+        get { defaults.bool(forKey: Key.lanSyncEnabled) }
+        set { defaults.set(newValue, forKey: Key.lanSyncEnabled) }
+    }
+
     var navCacheJson: String {
         get { defaults.string(forKey: Key.navJson) ?? "" }
         set { defaults.set(newValue, forKey: Key.navJson) }
@@ -129,6 +135,7 @@ final class SettingsStore {
         static let navSelected = "webfilm.nav_selected"
         static let navTouched = "webfilm.nav_touched"
         static let tmdbKey = "webfilm.tmdb_api_key"
+        static let lanSyncEnabled = "webfilm.lan_sync_enabled"
     }
 
     static let defaultBaseUrl = "https://www.1cbh.cc"

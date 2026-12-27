@@ -129,6 +129,7 @@
 "toast.loadFailed" = "Failed to load page: %1$@";
 "toast.navLimit" = "At most %1$d sections can be shown";
 "toast.needPlayPage" = "Use this on a play page";
+"toast.offlineMode" = "You are offline. Opened watch history; downloaded videos can be played.";
 "toast.noExternalPlayer" = "No app found to play m3u8; link copied";
 "toast.noLines" = "No video URL parsed yet, try again in a moment";
 "toast.noSource" = "No available source";
@@ -165,3 +166,18 @@
 "settings.gesture.volume" = "Right half swipes to adjust volume";
 "player.resumeDownload" = "Resume Download";
 "player.localServerError" = "Failed to start local media server";
+
+/* LAN history sync */
+"settings.sync.title" = "LAN Sync";
+"settings.sync.desc" = "Sync watch history with the Android version of WebFilm on the same Wi-Fi. Both histories merge into one list. On first pairing, compare the 6-digit number shown on both devices.";
+"settings.sync.running" = "Server running · port %1$d · this Mac: \"%2$@\"";
+"settings.sync.starting" = "Starting server…";
+"settings.sync.pending" = "%1$@ wants to pair. Compare this number with the one on the phone:";
+"settings.sync.approve" = "Numbers match, allow";
+"settings.sync.reject" = "Reject";
+"settings.sync.paired" = "Paired devices";
+"settings.sync.remove" = "Remove";
+"settings.sync.noPaired" = "No paired device yet. On the Android version, open Me → Settings → Watch History Sync and pair with this Mac.";
+"settings.sync.deviceName" = "This Mac: %1$@ (shown on the phone)";
+"sync.last" = "Last sync: %1$@ · %2$@";
+"sync.toast.received" = "Synced with %1$@";

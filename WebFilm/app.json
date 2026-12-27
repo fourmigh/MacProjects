@@ -18,7 +18,11 @@
     ],
     "NSAppTransportSecurity": {
       "NSAllowsArbitraryLoads": true
-    }
+    },
+    "NSLocalNetworkUsageDescription": "用于在同一 Wi-Fi 下与 Android 版 WebFilm 同步观看历史。",
+    "NSBonjourServices": [
+      "_webfilm-sync._tcp"
+    ]
   },
   "setup": ["scripts/setup.sh"],
   "ready": [".build/release/WebFilm"],

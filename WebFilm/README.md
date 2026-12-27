@@ -15,6 +15,10 @@ Android 版 [`WebFilm`](../../AndroidProjects/WebFilm) 的原生 macOS 移植：
 - **广告拦截**：用 `WKContentRuleList` 拦截 `ads.min.css`（不拦 `/iyads/js` 等播放器依赖脚本），可在设置开关
 - **观看历史**：每部剧一条记录，展开后按集号显示；当前集有时钟标记；记录上次使用的播放器与 m3u8；
   第一次打开播放页自动预填当前线路的所有集；进度条同时显示观看进度（实色）和下载进度（浅色）
+- **局域网历史同步（合集）**：同一 Wi-Fi 下作为同步中心与 Android 版 WebFilm 合并观看历史——同一部剧/系列只留一条，
+  集数和进度取并集、每集取最新进度、当前集跟随最近观看的一端；首次配对时手机自动发现这台 Mac，
+  两端显示同一组 6 位数字（SAS），比对一致后任一端点「允许」即可；之后手机端回前台、切后台和播放中每 60 秒（仅 Wi-Fi）静默同步，
+  删除/清空/换源两端保持一致；Mac 设置里可移除已配对设备
 - **系列电影自动整合**：电影（默认选集 `0`）在后台用 TMDb 查出系列，再搜索站点上的每部电影并预填 m3u8，
   整个系列合并成一条历史；源失效或下载失败时自动重新搜索、验证并替换源播放（需配置 TMDb API Key）
 - **内置播放器（AVPlayer）**：在主窗口内全屏覆盖播放（不再新开窗口），系统原生控制栏、选集菜单、0.75x–2x 倍速、
@@ -39,7 +43,7 @@ Android 版 [`WebFilm`](../../AndroidProjects/WebFilm) 的原生 macOS 移植：
 WebFilm/
 ├── Package.swift              # 依赖同级 ../PlayerKit、../MovieDb、../KeychainKit 与 ../LayoutKit
 ├── app.json                   # AppInstaller 打包声明
-├── Sources/WebFilm/           # BrowserController、ContentView、MineView、PageInjector 等
+├── Sources/WebFilm/           # BrowserController、ContentView、MineView、PageInjector、HistorySyncService 等
 ├── Resources/
 │   ├── zh-Hans.lproj/Localizable.strings
 │   └── en.lproj/Localizable.strings
@@ -52,7 +56,9 @@ WebFilm/
 - [`../PlayerKit`](../PlayerKit/README.md)：历史、设置、播放器、下载与本地媒体服务；
 - [`../MovieDb`](../MovieDb/README.md)：TMDb 系列解析与缓存；
 - [`../KeychainKit`](../KeychainKit/README.md)：TMDb Key 等敏感数据的 Keychain 读写与迁移；
-- [`../LayoutKit`](../LayoutKit/README.md)：界面控件按窗口大小与黄金比例缩放，播放器控件放大比例约为普通界面的一半。
+- [`../LayoutKit`](../LayoutKit/README.md)：界面控件按窗口大小与黄金比例缩放，播放器控件放大比例约为普通界面的一半；
+- [`../LanLink`](../LanLink/README.md)：局域网加密通道（Bonjour 广播、数字比对配对、长期公钥固定、AES-GCM 路由收发），与 Android 版线协议一致。
+  WebFilm 在 `Sync/HistorySyncService.swift` 里注册 `history/sync` 路由，业务负载是 PlayerKit 的历史快照。
 
 ## 构建与运行
 
@@ -92,7 +98,10 @@ cd WebFilm
 - TMDb API Key **只保存在系统 Keychain**（service `com.caojun.webfilm.tmdb`，account `tmdb_api_key`），不支持环境变量；
   旧版本存在 UserDefaults 明文 plist 里的值会在首次启动时自动迁移并删除。
 - 运行时数据在 `~/Library/Application Support/WebFilm/`：`history.json`（与 Android 端历史 JSON 结构兼容）、
+  `history-sync.json`（删除标记与清空时间，供跨端合并使用）、`lanlink.json`（本机通道身份、长期密钥和已配对设备公钥，权限 0600）、
   `downloads/`（下载任务与分片）、系列缓存由 `MovieDb` 写入同目录。
+- 局域网同步开关存在 `UserDefaults`（`webfilm.lan_sync_enabled`，默认关闭）。开启后监听 51888（占用时顺延）并通过 Bonjour 广播
+  `_webfilm-sync._tcp`；`Support/Info.plist` 与 `app.json` 声明了本地网络用途和 Bonjour 服务，首次开启时系统会请求「本地网络」权限。
 - TMDb API Key 只读 Keychain 里设置保存的 Key；不写进代码，也不读环境变量。
 
 ## 与 Android 版的差异
@@ -107,3 +116,6 @@ cd WebFilm
 - 栏目排序在 macOS 上用上下箭头按钮代替拖拽手柄；栏目上限固定为 8 个。
 - WebView 无法在 macOS 上清除前进后退栈，切换栏目不会重置返回栈（沿用 Android 的返回逻辑优先级）。
 - 底部导航栏浮层透明度、播放器标题栏透明度共用同一个设置值。
+- macOS 端是局域网同步中心（服务端）：手机连上时把手机快照与 `history.json` 合并后返回；手机端新进度在下次连上时带回。
+  只同步观看历史，视频文件/缓存/设置/栏目各管各的；删除/清空用时间戳墓碑，旧版本保存时会丢掉墓碑，两端都需要升级。
+  自动发现不到（路由器 AP 隔离或屏蔽组播）时在手机端手动填这台 Mac 的 `IP:端口` 配对，仍走数字比对。

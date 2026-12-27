@@ -150,11 +150,18 @@ public struct HistoryPanel: View {
                                 .background(Color.accentColor.opacity(0.18), in: Capsule())
                         }
                     }
-                    if !entry.episodeName.isEmpty {
-                        Text(entry.episodeName)
-                            .layoutFont(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    HStack(spacing: layout.spacing(6)) {
+                        if !entry.episodeName.isEmpty {
+                            Text(entry.episodeName)
+                                .layoutFont(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        if isEntryOfflinePlayable(entry) {
+                            Text(PlayerStrings.historyDownloaded)
+                                .layoutFont(.caption2)
+                                .foregroundStyle(.green)
+                        }
                     }
                     if entry.durationMs > 0 {
                         ProgressBar(
@@ -349,6 +356,17 @@ public struct HistoryPanel: View {
             return number
         }
         return Int64(key) ?? Int64.max
+    }
+
+    private func isEntryOfflinePlayable(_ entry: HistoryEntry) -> Bool {
+        if let episode = entry.episodes[entry.episodeKey], !episode.videoUrl.isEmpty {
+            if case .completed = downloads.status(for: episode.videoUrl) { return true }
+        }
+        if !entry.videoUrl.isEmpty,
+           case .completed = downloads.status(for: entry.videoUrl) {
+            return true
+        }
+        return false
     }
 
     private func downloadFraction(_ entry: HistoryEntry) -> Float {

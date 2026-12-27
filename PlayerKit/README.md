@@ -62,6 +62,14 @@ PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器�
   `player.localServerError`、`gesture.volume`、`gesture.brightness`、`gesture.seekForward/seekBackward`、
   `gesture.play`、`gesture.pause`，以及 `history.*` / `player.*` 等。
 
+## 历史同步辅助（业务合并规则）
+
+- `HistoryStore.snapshot()` / `mergeRemote(_:)`：快照（条目 + `deleted` 墓碑 + `clearedAt`）与合并写回，规则与 Android 版 `HistoryMerge` 完全一致（集取并集、只认真正看过的进度、当前集跟随较新一端、系列合集吸收 `p:{videoId}`、墓碑与清空、前 100 条）。
+- `encodeSnapshot(_:)` / `decodeSnapshot(from:)`：同步快照 JSON 编解码；`history.json` 数组字段保持不变，墓碑和清空时间单独存同目录的 `history-sync.json`。
+- 删除整部剧、删除一集、清空、换源替换旧集 key 都会写时间戳墓碑；`seedEpisodes` 对没看过的预填集 `updatedAt = 0`。
+- 合并逻辑不涉及网络，`LanLink` 模块只负责搬运快照字节。
+- 自测：`swift run PlayerKitSelfTest`（合并、墓碑、系列吸收、交换律/幂等、存储合并读写往返）。
+
 ## 与 Android 版的差异
 
 - 不打包资源 bundle；文案通过 `PlayerStrings.lookup` 由宿主注入。

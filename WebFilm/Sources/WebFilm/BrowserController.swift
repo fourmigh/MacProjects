@@ -28,6 +28,7 @@ final class BrowserController: NSObject, ObservableObject {
     @Published var isPlayingPage = false
     @Published var lines: [VideoLine] = []
     @Published var canGoBack = false
+    @Published var isOffline = false
 
     // 主界面 UI 状态
     @Published var selectedPath = "/index.html"
@@ -46,6 +47,9 @@ final class BrowserController: NSObject, ObservableObject {
     private var lastAutoDownloadAt: Int64 = 0
     private var identifiedSeries: Set<String> = []
     private var observations: [NSKeyValueObservation] = []
+    private var networkCancellable: AnyCancellable?
+    private var hasLoadedAnyPage = false
+    private var didEnterOfflineMode = false
     private var toastWorkItem: DispatchWorkItem?
     private var navTimeoutWorkItem: DispatchWorkItem?
     private var lastHistoryClearPending = false
@@ -87,6 +91,18 @@ final class BrowserController: NSObject, ObservableObject {
             }
         }
 
+        networkCancellable = network.$hasUpdate
+            .combineLatest(network.$isConnected)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] updated, connected in
+                guard let self else { return }
+                self.isOffline = updated && !connected
+                if self.isOffline && !self.hasLoadedAnyPage {
+                    self.webView?.stopLoading()
+                    self.enterOfflineMode()
+                }
+            }
+
         webView = createWebView()
         applyAdBlockRules()
         if navReady {
@@ -107,6 +123,8 @@ final class BrowserController: NSObject, ObservableObject {
             selectedPath = "/index.html"
             webView.loadHTMLString("<html><body style=\"background:#0e0e12\"></body></html>", baseURL: nil)
         }
+
+        HistorySyncService.shared.attach(controller: self)
     }
 
     // MARK: - WebView 装配
@@ -375,6 +393,38 @@ final class BrowserController: NSObject, ObservableObject {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
+    }
+
+    // MARK: - 离线模式
+
+    private func enterOfflineMode() {
+        showMine = true
+        searchResult = false
+        MineModel.shared.section = 0
+        if !didEnterOfflineMode {
+            didEnterOfflineMode = true
+            toast(L("toast.offlineMode", "当前离线，已进入观看历史，可播放已下载的视频"))
+        }
+    }
+
+    private func effectiveVideoUrl(_ entry: HistoryEntry) -> String {
+        if !entry.videoUrl.isEmpty { return entry.videoUrl }
+        if let episode = entry.episodes[entry.episodeKey], !episode.videoUrl.isEmpty {
+            return episode.videoUrl
+        }
+        return ""
+    }
+
+    private func isLocallyCompleted(_ url: String) -> Bool {
+        if url.isEmpty { return false }
+        if case .completed = VideoDownloadManager.shared.status(for: url) {
+            return true
+        }
+        return false
+    }
+
+    private func hasCompletedLocalDownload(_ entry: HistoryEntry) -> Bool {
+        isLocallyCompleted(effectiveVideoUrl(entry))
     }
 
     // MARK: - JS 执行与提取
@@ -809,6 +859,14 @@ final class BrowserController: NSObject, ObservableObject {
         history = historyStore.load()
     }
 
+    /// 局域网同步合并了 Android 端的历史后刷新列表；停留在「我的」页时提示一下来源。
+    func historyDidSyncFromRemote(deviceName: String) {
+        refreshHistory()
+        if showMine {
+            toast(LF("sync.toast.received", "已与 %1$@ 同步", deviceName))
+        }
+    }
+
     // MARK: - 历史记录
 
     private func recordHistory(url: String, rawTitle: String, episode: String) {
@@ -897,6 +955,11 @@ final class BrowserController: NSObject, ObservableObject {
     func openHistory(_ entry: HistoryEntry) {
         let latest = historyStore.load().first { $0.key == entry.key } ?? entry
         autoDownloadOnWifi(force: true)
+        // 本地已下载完成时，不管上次播放器是什么都直接离线本地播放
+        if hasCompletedLocalDownload(latest) {
+            openHistoryWithMedia3(latest)
+            return
+        }
         switch PlayerType.fromStored(latest.lastPlayer) {
         case .media3:
             if !latest.videoUrl.isEmpty {
@@ -918,7 +981,7 @@ final class BrowserController: NSObject, ObservableObject {
     func openEpisode(_ entry: HistoryEntry, episodeKey: String) {
         let latest = historyStore.load().first { $0.key == entry.key } ?? entry
         guard let episode = latest.episodes[episodeKey] else { return }
-        if needsSourceRepair(latest, episodeKey: episodeKey, episode: episode) {
+        if needsSourceRepair(latest, episodeKey: episodeKey, episode: episode) && !isLocallyCompleted(episode.videoUrl) {
             let request = PlayerRepairRequest(
                 historyKey: latest.key,
                 episodeKey: episodeKey,
@@ -980,12 +1043,14 @@ final class BrowserController: NSObject, ObservableObject {
     }
 
     func openHistoryWithMedia3(_ entry: HistoryEntry) {
-        if entry.videoUrl.isEmpty {
+        let videoUrl = effectiveVideoUrl(entry)
+        if videoUrl.isEmpty {
             toast(L("toast.noVideoUrl", "这条记录还没有视频地址，请先用 App 内播放一次"))
             return
         }
         if let episode = entry.episodes[entry.episodeKey],
-           needsSourceRepair(entry, episodeKey: entry.episodeKey, episode: episode) {
+           needsSourceRepair(entry, episodeKey: entry.episodeKey, episode: episode),
+           !isLocallyCompleted(videoUrl) {
             let request = PlayerRepairRequest(
                 historyKey: entry.key,
                 episodeKey: entry.episodeKey,
@@ -999,14 +1064,14 @@ final class BrowserController: NSObject, ObservableObject {
             return
         }
         historyStore.setLastPlayer(key: entry.key, player: "media3")
-        historyStore.setVideoUrl(key: entry.key, videoUrl: entry.videoUrl, episodeKey: entry.episodeKey)
+        historyStore.setVideoUrl(key: entry.key, videoUrl: videoUrl, episodeKey: entry.episodeKey)
         refreshHistory()
-        ensureDownload(url: entry.videoUrl, title: entry.title, episode: entry.episodeName)
+        ensureDownload(url: videoUrl, title: entry.title, episode: entry.episodeName)
         autoDownloadOnWifi(force: true)
         let startMs = entry.durationMs > 0 && entry.positionMs > entry.durationMs - 30_000
             ? 0 : entry.positionMs
         PlayerLauncher.launch(
-            url: entry.videoUrl,
+            url: videoUrl,
             title: entry.title,
             episodeName: entry.episodeName.isEmpty ? entry.title : entry.episodeName,
             historyKey: entry.key,
@@ -1222,6 +1287,7 @@ final class BrowserController: NSObject, ObservableObject {
         episode: EpisodeProgress
     ) -> Bool {
         if entry.seriesId <= 0 || !entry.key.hasPrefix("series:") { return false }
+        if isLocallyCompleted(episode.videoUrl) { return false }
         if episode.sourceInvalid { return true }
         if episode.videoUrl.isEmpty { return false }
         if case .failed = VideoDownloadManager.shared.status(for: episode.videoUrl) {
@@ -1231,6 +1297,7 @@ final class BrowserController: NSObject, ObservableObject {
     }
 
     private func repairEpisode(_ request: PlayerRepairRequest) async -> Bool {
+        if isOffline { return false }
         guard let entry = historyStore.load().first(where: { $0.key == request.historyKey }),
               entry.seriesId > 0, entry.key.hasPrefix("series:"),
               let episode = entry.episodes[request.episodeKey] else {
@@ -1367,6 +1434,7 @@ final class BrowserController: NSObject, ObservableObject {
     // MARK: - 系列电影
 
     private func identifySeries(key: String, title: String) {
+        if isOffline { return }
         if title.isEmpty { return }
         guard let existing = historyStore.load().first(where: { $0.key == key }) else { return }
         if existing.seriesId > 0 { return }
@@ -1508,6 +1576,10 @@ extension BrowserController: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let url = webView.url?.absoluteString, !url.isEmpty else { return }
+        if url.hasPrefix("http://") || url.hasPrefix("https://") {
+            hasLoadedAnyPage = true
+            didEnterOfflineMode = false
+        }
         evaluate(PageInjector.injectJs)
         if playerPreferences.defaultPlayer != .web {
             evaluate(PageInjector.disableWebPlayerJs)
@@ -1564,6 +1636,20 @@ extension BrowserController: WKNavigationDelegate {
     private func handleNavigationError(_ error: Error) {
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
+        let offlineCodes: Set<Int> = [
+            NSURLErrorNotConnectedToInternet,
+            NSURLErrorNetworkConnectionLost,
+            NSURLErrorCannotFindHost,
+            NSURLErrorDNSLookupFailed,
+            NSURLErrorTimedOut,
+            NSURLErrorCannotConnectToHost,
+        ]
+        let networkFailure = ns.domain == NSURLErrorDomain && offlineCodes.contains(ns.code)
+        if isOffline || (networkFailure && !hasLoadedAnyPage) {
+            if networkFailure && !hasLoadedAnyPage { isOffline = true }
+            enterOfflineMode()
+            return
+        }
         toast(LF("toast.loadFailed", "页面加载失败：%1$@", error.localizedDescription))
     }
 }

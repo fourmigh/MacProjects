@@ -14,6 +14,7 @@ else
         ../PlayerKit/Sources ../PlayerKit/Package.swift \
         ../MovieDb/Sources ../MovieDb/Package.swift \
         ../KeychainKit/Sources ../KeychainKit/Package.swift \
+        ../LanLink/Sources ../LanLink/Package.swift \
         -newer "$BINARY" -type f -print -quit 2>/dev/null)" ]; then
         NEED_BUILD=1
     fi

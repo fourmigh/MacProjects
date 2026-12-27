@@ -129,6 +129,7 @@
 "toast.loadFailed" = "页面加载失败：%1$@";
 "toast.navLimit" = "当前最多显示 %1$d 个栏目";
 "toast.needPlayPage" = "请在播放页使用";
+"toast.offlineMode" = "当前离线，已进入观看历史，可播放已下载的视频";
 "toast.noExternalPlayer" = "没有找到能播放 m3u8 的应用，链接已复制";
 "toast.noLines" = "还没解析到视频地址，请稍后再点";
 "toast.noSource" = "没有可用线路";
@@ -165,3 +166,18 @@
 "settings.gesture.volume" = "右侧上下滑调音量";
 "player.resumeDownload" = "继续下载";
 "player.localServerError" = "本地播放服务启动失败";
+
+/* 局域网历史同步 */
+"settings.sync.title" = "局域网同步";
+"settings.sync.desc" = "同一 Wi-Fi 下与 Android 版 WebFilm 同步观看历史：两端历史合并成同一份清单。首次配对请比对两端显示的 6 位数字。";
+"settings.sync.running" = "服务运行中 · 端口 %1$d · 本机「%2$@」";
+"settings.sync.starting" = "正在启动服务…";
+"settings.sync.pending" = "%1$@ 请求配对，请和手机上的数字比对：";
+"settings.sync.approve" = "数字一致，允许";
+"settings.sync.reject" = "拒绝";
+"settings.sync.paired" = "已配对设备";
+"settings.sync.remove" = "移除";
+"settings.sync.noPaired" = "还没有已配对设备：在手机版 WebFilm 的「我的 → 设置 → 观看历史同步」里找到这台 Mac 并配对。";
+"settings.sync.deviceName" = "本机名称：%1$@（手机端会显示这个名字）";
+"sync.last" = "上次同步：%1$@ · %2$@";
+"sync.toast.received" = "已与 %1$@ 同步";

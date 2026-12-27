@@ -40,6 +40,7 @@ struct MineView: View {
     @ObservedObject var model = MineModel.shared
     @ObservedObject var prefs = PlayerPreferences.shared
     @ObservedObject var layout = LayoutMetrics.shared
+    @ObservedObject var sync = HistorySyncService.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -181,6 +182,7 @@ struct MineView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: layout.spacing(14)) {
                 domainCard
+                historySyncCard
                 PlayerDefaultSettingView {
                     controller.refreshUserScripts()
                     controller.reload()
@@ -232,6 +234,104 @@ struct MineView: View {
                 .frame(minHeight: layout.controlHeight())
             }
         }
+    }
+
+    // MARK: - 局域网同步
+
+    private var historySyncCard: some View {
+        SettingsCard {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("settings.sync.title", "局域网同步"))
+                        .layoutFont(.headline)
+                    Text(L("settings.sync.desc", "同一 Wi-Fi 下与 Android 版 WebFilm 同步观看历史：两端历史合并成同一份清单。首次配对请比对两端显示的 6 位数字。"))
+                        .layoutFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { sync.enabled },
+                    set: { sync.setEnabled($0) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+            }
+            if sync.enabled {
+                if sync.running {
+                    Text(LF("settings.sync.running", "服务运行中 · 端口 %1$d · 本机「%2$@」", Int(sync.port), sync.store.deviceName))
+                        .layoutFont(.caption)
+                        .foregroundStyle(.secondary)
+                } else if sync.errorText.isEmpty {
+                    Text(L("settings.sync.starting", "正在启动服务…"))
+                        .layoutFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if !sync.errorText.isEmpty {
+                    Text(sync.errorText)
+                        .layoutFont(.caption)
+                        .foregroundStyle(.orange)
+                }
+                ForEach(sync.pending, id: \.id) { pairing in
+                    VStack(alignment: .leading, spacing: layout.spacing(6)) {
+                        Text(LF("settings.sync.pending", "%1$@ 请求配对，请和手机上的数字比对：", pairing.deviceName))
+                            .layoutFont(.callout)
+                        Text(Self.spacedSas(pairing.sas))
+                            .font(.system(size: layout.font(.title), weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color(argb: prefs.accentColor))
+                        HStack(spacing: layout.spacing(8)) {
+                            Button(L("settings.sync.approve", "数字一致，允许")) {
+                                pairing.approve()
+                            }
+                            .layoutFont(.body)
+                            .buttonStyle(.borderedProminent)
+                            Button(L("settings.sync.reject", "拒绝")) {
+                                pairing.reject()
+                            }
+                            .layoutFont(.body)
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                    .padding(layout.padding(10))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: layout.radius(8)))
+                }
+                if sync.pairedDevices.isEmpty {
+                    Text(L("settings.sync.noPaired", "还没有已配对设备：在手机版 WebFilm 的「我的 → 设置 → 观看历史同步」里找到这台 Mac 并配对。"))
+                        .layoutFont(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: layout.spacing(4)) {
+                        Text(L("settings.sync.paired", "已配对设备"))
+                            .layoutFont(.subheadline, weight: .medium)
+                        ForEach(sync.pairedDevices, id: \.deviceId) { device in
+                            HStack {
+                                Text(device.deviceName)
+                                    .layoutFont(.callout)
+                                Spacer()
+                                Button(L("settings.sync.remove", "移除")) {
+                                    sync.unpair(device)
+                                }
+                                .layoutFont(.caption)
+                            }
+                        }
+                    }
+                }
+                if !sync.lastSyncText.isEmpty {
+                    Text(sync.lastSyncText)
+                        .layoutFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(LF("settings.sync.deviceName", "本机名称：%1$@（手机端会显示这个名字）", sync.store.deviceName))
+                    .layoutFont(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private static func spacedSas(_ sas: String) -> String {
+        guard sas.count == 6 else { return sas }
+        let middle = sas.index(sas.startIndex, offsetBy: 3)
+        return "\(sas[..<middle]) \(sas[middle...])"
     }
 
     private var adBlockCard: some View {

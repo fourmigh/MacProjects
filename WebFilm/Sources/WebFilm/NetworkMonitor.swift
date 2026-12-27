@@ -6,6 +6,8 @@ import Network
 final class NetworkMonitor: ObservableObject {
     @Published private(set) var isWifi = false
     @Published private(set) var isConnected = false
+    /// 是否已经拿到过至少一次网络路径状态，避免启动瞬间误判离线
+    @Published private(set) var hasUpdate = false
 
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "org.caojun.webfilm.NetworkMonitor")
@@ -17,6 +19,7 @@ final class NetworkMonitor: ObservableObject {
             DispatchQueue.main.async {
                 self?.isConnected = connected
                 self?.isWifi = wifi
+                self?.hasUpdate = true
             }
         }
         monitor.start(queue: queue)
