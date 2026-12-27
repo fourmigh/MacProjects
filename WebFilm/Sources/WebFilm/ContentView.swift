@@ -464,19 +464,10 @@ struct SearchDialogView: View {
 
 struct LinesSheetView: View {
     @ObservedObject var controller: BrowserController
-    @ObservedObject var prefs = PlayerPreferences.shared
     @ObservedObject var layout = LayoutMetrics.shared
 
     private func select(_ line: VideoLine) {
-        switch prefs.defaultPlayer {
-        case .media3:
-            controller.openWithMedia3(line)
-        case .external:
-            controller.setCurrentPlayer("external")
-            controller.openExternally(line)
-        case .web:
-            controller.setCurrentPlayer("web")
-        }
+        controller.openWithMedia3(line)
         controller.showLines = false
     }
 

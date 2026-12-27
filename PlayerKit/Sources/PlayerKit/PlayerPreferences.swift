@@ -8,7 +8,6 @@ public final class PlayerPreferences: ObservableObject {
     private let defaults: UserDefaults
 
     private enum Key {
-        static let defaultPlayer = "player.defaultPlayer"
         static let autoDownloadOnWifi = "player.autoDownloadOnWifi"
         static let downloadOnMobileData = "player.downloadOnMobileData"
         static let accent = "player.accent"
@@ -25,17 +24,6 @@ public final class PlayerPreferences: ObservableObject {
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-    }
-
-    public var defaultPlayer: PlayerType {
-        get {
-            let raw = defaults.string(forKey: Key.defaultPlayer)
-            return raw == nil ? .media3 : PlayerType.fromStored(raw)
-        }
-        set {
-            objectWillChange.send()
-            defaults.set(newValue.storedName, forKey: Key.defaultPlayer)
-        }
     }
 
     public var autoDownloadOnWifi: Bool {

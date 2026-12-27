@@ -1474,10 +1474,4 @@ public enum PlayerLauncher {
         PlayerHost.shared.close()
     }
 
-    /// 交给系统默认/外部播放器（IINA、VLC 等）。返回是否成功打开。
-    @discardableResult
-    public static func launchExternal(url: String) -> Bool {
-        guard let url = URL(string: url) else { return false }
-        return NSWorkspace.shared.open(url)
-    }
 }

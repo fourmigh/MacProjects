@@ -1,18 +1,5 @@
 import Foundation
 
-/// 播放方式。rawValue 与 Android 端历史里的 lastPlayer 保持一致。
-public enum PlayerType: String, CaseIterable, Sendable {
-    case web
-    case media3
-    case external
-
-    public var storedName: String { rawValue }
-
-    public static func fromStored(_ value: String?) -> PlayerType {
-        PlayerType(rawValue: value ?? "") ?? .media3
-    }
-}
-
 /// 播放列表里的一集。
 public struct PlayerEpisode: Identifiable, Equatable, Sendable {
     public let key: String

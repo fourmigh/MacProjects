@@ -177,15 +177,13 @@ final class BrowserController: NSObject, ObservableObject {
         return wv
     }
 
-    /// 每次加载前刷新文档开始脚本（默认播放器可能已经改变）。
+    /// 每次加载前刷新文档开始脚本（页面进入后台时暂停网页播放器）。
     func refreshUserScripts() {
         guard let webView else { return }
         let ucc = webView.configuration.userContentController
         ucc.removeAllUserScripts()
-        let source = PageInjector.configScript(defaultPlayer: playerPreferences.defaultPlayer.storedName) +
-            "\n" + PageInjector.pauseWhenHiddenJs
         ucc.addUserScript(WKUserScript(
-            source: source,
+            source: PageInjector.pauseWhenHiddenJs,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false
         ))
@@ -665,30 +663,13 @@ final class BrowserController: NSObject, ObservableObject {
     }
 
     private func handlePlayClick(href: String, videoUrl: String, episodeName: String) {
-        let player = playerPreferences.defaultPlayer
-        if player == .web { return }
         guard let target = absoluteUrl(href) else { return }
         if !videoUrl.isEmpty {
             let line = VideoLine(
                 name: episodeName.isEmpty ? L("lines.default", "默认线路") : episodeName,
                 url: videoUrl
             )
-            switch player {
-            case .media3:
-                openWithMedia3At(line, pageUrl: target)
-            case .external:
-                rememberPlayChoice(
-                    key: historyKey(target),
-                    videoUrl: videoUrl,
-                    player: "external",
-                    pageUrl: target,
-                    episodeId: "",
-                    episodeName: episodeName
-                )
-                openExternally(line)
-            case .web:
-                break
-            }
+            openWithMedia3At(line, pageUrl: target)
         } else {
             autoPlayUrl = target
             load(url: target)
@@ -734,25 +715,8 @@ final class BrowserController: NSObject, ObservableObject {
         guard let pending = autoPlayUrl else { return }
         guard let current = webView.url?.absoluteString, current == pending else { return }
         autoPlayUrl = nil
-        let player = playerPreferences.defaultPlayer
-        if player == .web { return }
         guard let line = lines.first(where: { $0.current }) ?? lines.first else { return }
-        switch player {
-        case .media3:
-            openWithMedia3At(line, pageUrl: current)
-        case .external:
-            rememberPlayChoice(
-                key: historyKey(current),
-                videoUrl: line.url,
-                player: "external",
-                pageUrl: current,
-                episodeId: "",
-                episodeName: line.name
-            )
-            openExternally(line)
-        case .web:
-            break
-        }
+        openWithMedia3At(line, pageUrl: current)
         autoDownloadOnWifi(force: true)
     }
 
@@ -955,27 +919,11 @@ final class BrowserController: NSObject, ObservableObject {
     func openHistory(_ entry: HistoryEntry) {
         let latest = historyStore.load().first { $0.key == entry.key } ?? entry
         autoDownloadOnWifi(force: true)
-        // 本地已下载完成时，不管上次播放器是什么都直接离线本地播放
-        if hasCompletedLocalDownload(latest) {
-            openHistoryWithMedia3(latest)
+        if effectiveVideoUrl(latest).isEmpty {
+            if !latest.url.isEmpty { load(url: latest.url) }
             return
         }
-        switch PlayerType.fromStored(latest.lastPlayer) {
-        case .media3:
-            if !latest.videoUrl.isEmpty {
-                openHistoryWithMedia3(latest)
-            } else {
-                openHistoryInWeb(latest, rememberPlayer: false)
-            }
-        case .external:
-            if !latest.videoUrl.isEmpty {
-                openHistoryExternally(latest)
-            } else {
-                openHistoryInWeb(latest, rememberPlayer: false)
-            }
-        case .web:
-            openHistoryInWeb(latest)
-        }
+        openHistoryWithMedia3(latest)
     }
 
     func openEpisode(_ entry: HistoryEntry, episodeKey: String) {
@@ -1021,31 +969,14 @@ final class BrowserController: NSObject, ObservableObject {
             )
             pauseWebVideos()
         } else if !episode.url.isEmpty {
-            historyStore.setLastPlayer(key: latest.key, player: "web")
-            refreshHistory()
             load(url: episode.url)
         }
-    }
-
-    func openHistoryInWeb(_ entry: HistoryEntry, rememberPlayer: Bool = true) {
-        autoDownloadOnWifi(force: true)
-        if rememberPlayer {
-            historyStore.setLastPlayer(key: entry.key, player: "web")
-            refreshHistory()
-        }
-        load(url: entry.url)
-    }
-
-    func setCurrentPlayer(_ player: String) {
-        guard let url = webView.url?.absoluteString, url.contains("/p/") else { return }
-        historyStore.setLastPlayer(key: historyTarget(url).0, player: player)
-        refreshHistory()
     }
 
     func openHistoryWithMedia3(_ entry: HistoryEntry) {
         let videoUrl = effectiveVideoUrl(entry)
         if videoUrl.isEmpty {
-            toast(L("toast.noVideoUrl", "这条记录还没有视频地址，请先用 App 内播放一次"))
+            toast(L("toast.noVideoUrl", "这条记录还没有视频地址，请先播放一次"))
             return
         }
         if let episode = entry.episodes[entry.episodeKey],
@@ -1084,17 +1015,6 @@ final class BrowserController: NSObject, ObservableObject {
         pauseWebVideos()
     }
 
-    func openHistoryExternally(_ entry: HistoryEntry) {
-        if entry.videoUrl.isEmpty {
-            toast(L("toast.noVideoUrl", "这条记录还没有视频地址，请先用 App 内播放一次"))
-            return
-        }
-        historyStore.setLastPlayer(key: entry.key, player: "external")
-        refreshHistory()
-        autoDownloadOnWifi(force: true)
-        openExternally(VideoLine(name: entry.episodeName, url: entry.videoUrl))
-    }
-
     func copyHistoryUrl(_ entry: HistoryEntry) {
         if entry.videoUrl.isEmpty {
             toast(L("toast.noVideoUrlShort", "这条记录还没有视频地址"))
@@ -1126,7 +1046,6 @@ final class BrowserController: NSObject, ObservableObject {
         rememberPlayChoice(
             key: key,
             videoUrl: line.url,
-            player: "media3",
             pageUrl: pageUrl,
             episodeId: epKey,
             episodeName: displayName
@@ -1159,7 +1078,6 @@ final class BrowserController: NSObject, ObservableObject {
     private func rememberPlayChoice(
         key: String,
         videoUrl: String,
-        player: String,
         pageUrl: String,
         episodeId: String,
         episodeName: String
@@ -1175,7 +1093,7 @@ final class BrowserController: NSObject, ObservableObject {
         }
         if entry != nil {
             historyStore.updatePage(key: key, url: pageUrl, episodeKey: epKey, episodeName: displayName)
-            historyStore.setLastPlayer(key: key, player: player)
+            historyStore.setLastPlayer(key: key, player: "media3")
             historyStore.setVideoUrl(key: key, videoUrl: videoUrl, episodeKey: epKey)
         } else {
             historyStore.record(HistoryEntry(
@@ -1186,24 +1104,10 @@ final class BrowserController: NSObject, ObservableObject {
                 episodeName: displayName,
                 episodeKey: epKey,
                 videoUrl: videoUrl,
-                lastPlayer: player
+                lastPlayer: "media3"
             ))
         }
         refreshHistory()
-    }
-
-    func openExternally(_ line: VideoLine) {
-        if PlayerLauncher.launchExternal(url: line.url) {
-            pauseWebVideos()
-            return
-        }
-        copyToClipboard(line.url)
-        toast(L("toast.noExternalPlayer", "没有找到能播放 m3u8 的应用，链接已复制"))
-    }
-
-    func copyLine(_ line: VideoLine) {
-        copyToClipboard(line.url)
-        toast(L("toast.linkCopied", "视频链接已复制"))
     }
 
     func removeEpisode(key: String, episodeKey: String) {
@@ -1379,7 +1283,6 @@ final class BrowserController: NSObject, ObservableObject {
 
     func autoDownloadOnWifi(force: Bool = false) {
         if !playerPreferences.autoDownloadOnWifi { return }
-        if playerPreferences.defaultPlayer == .web { return }
         if !network.isWifi { return }
         let now = nowMs()
         if !force && now - lastAutoDownloadAt < 5_000 { return }
@@ -1586,9 +1489,7 @@ extension BrowserController: WKNavigationDelegate {
         let url = webView.url?.absoluteString ?? ""
         if !url.isEmpty {
             evaluate(PageInjector.injectCssJs)
-            if playerPreferences.defaultPlayer != .web {
-                evaluate(PageInjector.disableWebPlayerJs)
-            }
+            evaluate(PageInjector.disableWebPlayerJs)
         }
     }
 
@@ -1599,9 +1500,7 @@ extension BrowserController: WKNavigationDelegate {
             didEnterOfflineMode = false
         }
         evaluate(PageInjector.injectJs)
-        if playerPreferences.defaultPlayer != .web {
-            evaluate(PageInjector.disableWebPlayerJs)
-        }
+        evaluate(PageInjector.disableWebPlayerJs)
         evaluate(PageInjector.hookPlayJs)
         applyContentBottomInset()
 
@@ -1753,11 +1652,6 @@ extension BrowserController: @preconcurrency PlayerProgressListener {
             positionMs: positionMs,
             durationMs: durationMs
         )
-        refreshHistory()
-    }
-
-    func onLastPlayerChanged(key: String, player: PlayerType) {
-        historyStore.setLastPlayer(key: key, player: player.storedName)
         refreshHistory()
     }
 

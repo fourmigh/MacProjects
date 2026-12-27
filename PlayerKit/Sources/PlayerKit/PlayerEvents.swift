@@ -9,7 +9,6 @@ public protocol PlayerProgressListener: AnyObject {
         positionMs: Int64,
         durationMs: Int64
     )
-    func onLastPlayerChanged(key: String, player: PlayerType)
     func onVideoUrl(key: String, videoUrl: String, episodeKey: String)
     func onEpisodeChanged(key: String, episodeKey: String, episodeName: String)
 }

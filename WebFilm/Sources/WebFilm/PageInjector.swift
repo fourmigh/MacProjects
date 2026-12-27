@@ -19,11 +19,6 @@ enum PageInjector {
         return String(text.dropFirst().dropLast())
     }
 
-    /// 每次导航前注入：告诉页面当前默认播放器。
-    static func configScript(defaultPlayer: String) -> String {
-        "window.__webfilmDefaultPlayer = \(jsQuote(defaultPlayer));"
-    }
-
     /// 只注入样式，尽早执行以减少闪烁。
     static let injectCssJs: String = """
         (function () {
@@ -100,7 +95,7 @@ enum PageInjector {
     """
 
     /// 拦截网页里的播放链接（集数、线路、立即播放）。
-    /// 默认播放器不是「App 内」时把目标交给宿主，并阻止网页自己初始化播放器。
+    /// 把播放目标交给宿主内置播放器，并阻止网页自己初始化播放器。
     static let hookPlayJs: String = """
         (function () {
           if (window.__webfilmPlayHooked) return;
@@ -149,7 +144,6 @@ enum PageInjector {
           }
 
           document.addEventListener('click', function (event) {
-            if ((window.__webfilmDefaultPlayer || 'web') === 'web') return;
             var link = closestLink(event.target);
             if (!link) return;
             var href = link.getAttribute('href') || '';
@@ -192,10 +186,9 @@ enum PageInjector {
         })();
     """
 
-    /// 默认播放器不是「App 内」时禁用网页播放器，保留线路数据与集数列表。
+    /// 禁用网页播放器，保留线路数据与集数列表。
     static let disableWebPlayerJs: String = """
         (function () {
-          if ((window.__webfilmDefaultPlayer || 'web') === 'web') return;
           if (window.__webfilmNoPlayer) return;
           window.__webfilmNoPlayer = true;
 

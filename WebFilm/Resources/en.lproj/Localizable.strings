@@ -47,9 +47,7 @@
 "history.downloading" = "Downloading";
 "history.paused" = "Paused";
 "history.failed" = "Download failed";
-"history.playInWeb" = "Play in App";
 "history.playInternal" = "Built-in Player";
-"history.playExternal" = "External Player";
 "history.copyLink" = "Copy Link";
 
 /* Me - Navigation */
@@ -71,10 +69,7 @@
 "settings.save" = "Save";
 "settings.domain.reset" = "Restore Default";
 "settings.player.title" = "Player";
-"settings.player.desc" = "When the default player is not In-App, episode and source clicks are handed directly to the selected player.";
-"settings.player.web" = "In-App (Web)";
-"settings.player.internal" = "Built-in Player";
-"settings.player.external" = "External Player";
+"settings.player.desc" = "Sources, episodes and play buttons on the page are handed directly to the built-in player.";
 "settings.gesture.title" = "Player Gestures";
 "settings.gesture.desc" = "Two-finger vertical swipe on the trackpad while playing: left half adjusts picture brightness (in-player dimming only), right half adjusts player volume (remembered, system volume untouched).";
 "settings.gesture.brightness" = "Left half swipes to adjust brightness";
@@ -132,10 +127,9 @@
 "toast.navLimit" = "At most %1$d sections can be shown";
 "toast.needPlayPage" = "Use this on a play page";
 "toast.offlineMode" = "You are offline. Opened watch history; downloaded videos can be played.";
-"toast.noExternalPlayer" = "No app found to play m3u8; link copied";
 "toast.noLines" = "No video URL parsed yet, try again in a moment";
 "toast.noSource" = "No available source";
-"toast.noVideoUrl" = "This entry has no video URL yet. Play it in the app once first.";
+"toast.noVideoUrl" = "This entry has no video URL yet. Play it once first.";
 "toast.noVideoUrlShort" = "This entry has no video URL yet";
 "toast.saveFailed" = "Failed to save. Check Keychain permissions.";
 "toast.saved" = "Saved";

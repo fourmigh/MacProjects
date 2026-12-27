@@ -28,8 +28,7 @@ Android 版 [`WebFilm`](../../AndroidProjects/WebFilm) 的原生 macOS 移植：
 - **音量/亮度记忆与手势**：播放器音量和画面亮度（仅播放器内遮罩，不改系统亮度）会被记住，下次打开自动恢复；
   顶部栏有音量和亮度滑条；触控板双指上下滑：触控板左半边调亮度、右半边调音量（拿不到触摸位置时回退到鼠标指针位置），
   双指左右滑快进/快退；触控板双击任意位置暂停/播放；并显示 HUD 提示；可在「我的 → 设置 → 播放器手势」分别开关
-- **默认播放器接管**：默认「内置播放器」；网页里点击线路/集数时宿主接管，隐藏并禁用网页播放器；
-  可选「App 内（网页）」继续用网页播放器，或「外部播放器」交给系统默认处理器
+- **内置播放器接管**：只使用内置 AVPlayer 播放器；网页里点击线路/集数时宿主接管，隐藏并禁用网页播放器
 - **视频下载与本地播放**：自研 HLS 下载器（解析 m3u8、密钥、fMP4 初始化段与分片）和直接媒体文件下载，
   支持当前集插队、暂停/继续/删除、下载进度展示；打开某集自动创建任务并设为最高优先级，
   **只通过本机 `127.0.0.1` HTTP 服务播放**：清单提前写入，分片未下完时由本地服务等待后返回，实现「先下载、边下边播」；
@@ -96,7 +95,7 @@ cd WebFilm
 
 ## 设置与运行时数据
 
-- 设置用 `UserDefaults`（domain 跟随 `com.caojun.webfilm`）：默认播放器、自动下载、广告拦截、域名、栏目缓存/顺序/勾选、浮层透明度等。
+- 设置用 `UserDefaults`（domain 跟随 `com.caojun.webfilm`）：自动下载、广告拦截、域名、栏目缓存/顺序/勾选、浮层透明度等。
 - TMDb API Key **只保存在系统 Keychain**（service `com.caojun.webfilm.tmdb`，account `tmdb_api_key`），不支持环境变量；
   旧版本存在 UserDefaults 明文 plist 里的值会在首次启动时自动迁移并删除。
 - 运行时数据在 `~/Library/Application Support/WebFilm/`：`history.json`（与 Android 端历史 JSON 结构兼容）、
@@ -109,12 +108,10 @@ cd WebFilm
 ## 与 Android 版的差异
 
 - 去掉 `traffic` 模块（macOS 没有按 App 统计移动/Wi-Fi 流量的公开 API）。
-- 播放器由 Media3/ExoPlayer 换成系统 `AVPlayer`（`PlayerKit` 内默认播放器仍存为 `media3` 以保持历史兼容）。
+- 播放器由 Media3/ExoPlayer 换成系统 `AVPlayer`，只保留内置播放器；已移除网页播放器「App 内」和外部播放器选项（历史 `lastPlayer` 字段保留用于同步兼容）。
 - 「打开即下载 / 只播本地」逻辑与 Android 一致：播放器只读本地缓存服务，不再直接播远端 m3u8；
   区别是 macOS 上用系统 `AVPlayer` + 本地 HTTP 服务实现边下边播。
 - 内置播放器嵌在主窗口内（Android 是独立 Activity 全屏页），关闭后回到原网页。
-- 外部播放器通过 `NSWorkspace.open` 交给系统默认处理；若默认处理器是浏览器可能无法直接播 m3u8，
-  建议安装 IINA/VLC 并设为 m3u8 默认程序，或使用内置播放器。
 - 栏目排序在 macOS 上用上下箭头按钮代替拖拽手柄；栏目上限固定为 8 个。
 - WebView 无法在 macOS 上清除前进后退栈，切换栏目不会重置返回栈（沿用 Android 的返回逻辑优先级）。
 - 底部导航栏浮层透明度、播放器标题栏透明度共用同一个设置值。

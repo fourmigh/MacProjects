@@ -15,7 +15,6 @@ public struct HistoryPanel: View {
     public let onRemove: (HistoryEntry) -> Void
     public let onClear: () -> Void
     public let onCopyLink: (HistoryEntry) -> Void
-    public let onPlayExternal: (HistoryEntry) -> Void
 
     @ObservedObject private var downloads = VideoDownloadManager.shared
     @ObservedObject private var model = HistoryPanelModel()
@@ -32,8 +31,7 @@ public struct HistoryPanel: View {
         onRemoveDownload: @escaping (HistoryEntry, String) -> Void,
         onRemove: @escaping (HistoryEntry) -> Void,
         onClear: @escaping () -> Void,
-        onCopyLink: @escaping (HistoryEntry) -> Void,
-        onPlayExternal: @escaping (HistoryEntry) -> Void
+        onCopyLink: @escaping (HistoryEntry) -> Void
     ) {
         self.entries = entries
         self.onOpen = onOpen
@@ -46,7 +44,6 @@ public struct HistoryPanel: View {
         self.onRemove = onRemove
         self.onClear = onClear
         self.onCopyLink = onCopyLink
-        self.onPlayExternal = onPlayExternal
     }
 
     public var body: some View {
@@ -180,7 +177,6 @@ public struct HistoryPanel: View {
             .buttonStyle(.plain)
             .contextMenu {
                 Button(PlayerStrings.historyPlayInternal) { onPlayInternal(entry) }
-                Button(PlayerStrings.historyPlayExternal) { onPlayExternal(entry) }
                 Button(PlayerStrings.historyCopyLink) { onCopyLink(entry) }
                 Divider()
                 Button(PlayerStrings.historyDelete, role: .destructive) { model.pendingRemove = entry }
@@ -201,7 +197,6 @@ public struct HistoryPanel: View {
             }
             Menu {
                 Button(PlayerStrings.historyPlayInternal) { onPlayInternal(entry) }
-                Button(PlayerStrings.historyPlayExternal) { onPlayExternal(entry) }
                 Button(PlayerStrings.historyCopyLink) { onCopyLink(entry) }
                 Divider()
                 Button(PlayerStrings.historyDelete, role: .destructive) { model.pendingRemove = entry }

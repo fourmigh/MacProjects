@@ -21,15 +21,12 @@ public struct PlayerSettingsCard<Content: View>: View {
     }
 }
 
-/// 默认播放器 + Wi-Fi 自动下载设置。
+/// 播放器设置（仅内置播放器）+ Wi-Fi 自动下载。
 public struct PlayerDefaultSettingView: View {
     @ObservedObject private var prefs = PlayerPreferences.shared
     @ObservedObject private var layout = LayoutMetrics.shared
-    private let onPlayerChanged: (() -> Void)?
 
-    public init(onPlayerChanged: (() -> Void)? = nil) {
-        self.onPlayerChanged = onPlayerChanged
-    }
+    public init() {}
 
     public var body: some View {
         PlayerSettingsCard {
@@ -38,19 +35,6 @@ public struct PlayerDefaultSettingView: View {
             Text(PlayerStrings.playerSettingsDesc)
                 .layoutFont(.caption)
                 .foregroundStyle(.secondary)
-            Picker("", selection: Binding(
-                get: { prefs.defaultPlayer },
-                set: { value in
-                    prefs.defaultPlayer = value
-                    onPlayerChanged?()
-                }
-            )) {
-                Text(PlayerStrings.playerWeb).layoutFont(.body).tag(PlayerType.web)
-                Text(PlayerStrings.playerInternal).layoutFont(.body).tag(PlayerType.media3)
-                Text(PlayerStrings.playerExternal).layoutFont(.body).tag(PlayerType.external)
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
 
             Toggle(isOn: Binding(
                 get: { prefs.autoDownloadOnWifi },

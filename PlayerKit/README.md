@@ -19,13 +19,13 @@ PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器�
 
 ## 对外接口
 
-- **模型**：`PlayerType`（`web` / `media3` / `external`）、`PlayerEpisode`、`HistoryEntry`、`EpisodeProgress`、
+- **模型**：`PlayerEpisode`、`HistoryEntry`、`EpisodeProgress`、
   `EpisodeSource`、`EpisodeSeed`、`SeriesMemberSeed`、`PlayerRepairRequest`、`formatDuration(_:)`
 - **历史**：`HistoryStore`（`load` / `record` / `updateProgress` / `seedEpisodes` / `setLastPlayer` /
   `setVideoUrl` / `fillVideoUrl` / `updatePage` / `setCurrentEpisode` / `remove` / `removeEpisode` /
   `setSeries` / `upsertSeriesEntry` / `replaceEpisodeSource` / `setEpisodeInvalid` / `clear`）。
   JSON 写入 `~/Library/Application Support/WebFilm/history.json`，结构与 Android `HistoryStore` 兼容，最多 100 条。
-- **设置**：`PlayerPreferences.shared`（`defaultPlayer`、`autoDownloadOnWifi`、`downloadOnMobileData`、
+- **设置**：`PlayerPreferences.shared`（`autoDownloadOnWifi`、`downloadOnMobileData`、
   `accentColor`、`titleAlpha`、`volume`、`brightness`、`gestureBrightnessEnabled`、`gestureVolumeEnabled`），
   保存在 UserDefaults；`Color(argb:)` 扩展。播放器音量和画面亮度（仅播放器内遮罩）会被记住。
 - **事件总线**：
@@ -33,7 +33,7 @@ PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器�
   - `PlayerEvents.repairHandler`：源失效/下载失败时宿主重新搜索并替换源；
   - `PlayerEvents.prepareEpisode`：播放器切集前通知宿主为新的一集创建下载并插队；
   - `PlayerEvents.overlayAlpha`：浮层透明度。
-- **播放器**：`PlayerLauncher.launch(...)`、`PlayerLauncher.close()`、`PlayerLauncher.launchExternal(url:)`、
+- **播放器**：`PlayerLauncher.launch(...)`、`PlayerLauncher.close()`、
   `PlayerSession`、`PlayerHost.shared`、`PlayerView`。`PlayerLauncher.launch` 只把会话放到 `PlayerHost.shared.session`，
   由宿主在主窗口内嵌 `PlayerView`，**不再创建独立 NSWindow**。`PlayerSession` 基于 `AVPlayer`/`AVPlayerView`，
   支持选集、倍速、自动连播、续播、下载等待/失败重试；只通过 `LocalMediaServer` 播本地缓存，不回退远端直链。
@@ -48,18 +48,18 @@ PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器�
 - **本地媒体服务**：`LocalMediaServer.shared` 用 `NWListener` 监听 `127.0.0.1` 随机端口，并发处理连接，
   支持 GET/HEAD/Range；重写 m3u8 里的分片/密钥/初始化段地址为本地 HTTP 地址；未下完的分片/密钥/初始化段会等待
   下载线程写好后返回，实现边下边播；直接媒体文件也可按 Range 本地播放。
-- **历史面板**：`HistoryPanel` SwiftUI 视图，宿主传入数据与动作回调（打开、下载/暂停/继续/删除、清空、复制链接、外部播放）。
+- **历史面板**：`HistoryPanel` SwiftUI 视图，宿主传入数据与动作回调（打开、下载/暂停/继续/删除、清空、复制链接）。
 - **最后画面**：`PlayerLastFrameStore.shared` 在退出播放器时保存当前帧截图与 `LastPlaybackSnapshot`
   （历史 key、集 key、标题、集名、进度、平均亮度）到 `~/Library/Application Support/WebFilm/last-frame.jpg/.json`，
   宿主可用于搜索页背景、按亮度调整遮罩并实现点击续播。
 - **播放器设置界面**（`PlayerSettingsViews.swift`，可直接嵌入宿主设置页）：
-  - `PlayerDefaultSettingView(onPlayerChanged:)`：默认播放器选择、Wi-Fi 自动下载开关
+  - `PlayerDefaultSettingView()`：内置播放器说明、Wi-Fi 自动下载开关
   - `PlayerGestureSettingView()`：左侧亮度 / 右侧音量手势开关
   - `PlayerAccentSettingView()`：主题强调色选择
   - `PlayerSettingsCard`：可复用的设置卡片容器
 - **文案**：`PlayerStrings` 提供默认中文文案，宿主可设置 `PlayerStrings.lookup` 接入自己的本地化表。
   设置界面使用以下 key（宿主可按需在自己的 `Localizable.strings` 中翻译，缺翻译回退中文）：
-  `settings.player.title/desc/web/internal/external`、`settings.autoDownload.title/desc`、
+  `settings.player.title/desc`、`settings.autoDownload.title/desc`、
   `settings.accent.title/desc`、`accent.blue/purple/green/orange/pink/red/teal`、
   `settings.gesture.title/desc/brightness/volume/seek/doubleTap`、`player.volume/brightness`、`player.resumeDownload`、
   `player.localServerError`、`gesture.volume`、`gesture.brightness`、`gesture.seekForward/seekBackward`、

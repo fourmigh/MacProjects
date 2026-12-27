@@ -127,8 +127,9 @@ struct MineView: View {
         HistoryPanel(
             entries: controller.history,
             onOpen: { entry in
-                let nativePlayer = entry.lastPlayer == "media3" || entry.lastPlayer == "external"
-                if !nativePlayer || entry.videoUrl.isEmpty {
+                let hasVideo = !entry.videoUrl.isEmpty ||
+                    entry.episodes[entry.episodeKey]?.videoUrl.isEmpty == false
+                if !hasVideo {
                     controller.showMine = false
                 }
                 controller.openHistory(entry)
@@ -169,9 +170,6 @@ struct MineView: View {
             },
             onCopyLink: { entry in
                 controller.copyHistoryUrl(entry)
-            },
-            onPlayExternal: { entry in
-                controller.openHistoryExternally(entry)
             }
         )
     }
@@ -183,10 +181,7 @@ struct MineView: View {
             VStack(alignment: .leading, spacing: layout.spacing(14)) {
                 domainCard
                 historySyncCard
-                PlayerDefaultSettingView {
-                    controller.refreshUserScripts()
-                    controller.reload()
-                }
+                PlayerDefaultSettingView()
                 PlayerGestureSettingView()
                 PlayerAccentSettingView()
                 adBlockCard

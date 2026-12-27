@@ -1,6 +1,6 @@
 import Foundation
 
-/// 一条可交给外部播放器的视频线路。
+/// 一条视频线路（交给内置播放器）。
 struct VideoLine: Identifiable, Equatable {
     var name: String
     var url: String

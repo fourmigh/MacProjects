@@ -45,11 +45,8 @@ public enum PlayerStrings {
     // MARK: - 设置界面（PlayerSettingsViews）
     public static var playerSettingsTitle: String { t("settings.player.title", "播放器") }
     public static var playerSettingsDesc: String {
-        t("settings.player.desc", "默认播放器不是「App 内」时，网页里的线路和集数会直接交给对应播放器。")
+        t("settings.player.desc", "网页里的线路、集数和立即播放会直接交给内置播放器。")
     }
-    public static var playerWeb: String { t("settings.player.web", "App 内（网页）") }
-    public static var playerInternal: String { t("settings.player.internal", "内置播放器") }
-    public static var playerExternal: String { t("settings.player.external", "外部播放器") }
     public static var autoDownloadTitle: String { t("settings.autoDownload.title", "Wi-Fi 下自动下载") }
     public static var autoDownloadDesc: String {
         t("settings.autoDownload.desc", "自动下载历史里每部剧的当前集和下一集；系列电影按上映顺序只下载当前部和下一部。")
@@ -84,8 +81,6 @@ public enum PlayerStrings {
     public static var historyFailed: String { t("history.failed", "下载失败") }
     public static var historyCancel: String { t("common.cancel", "取消") }
     public static var historyConfirm: String { t("common.confirm", "确定") }
-    public static var historyPlayInWeb: String { t("history.playInWeb", "App 内播放") }
     public static var historyPlayInternal: String { t("history.playInternal", "内置播放器") }
-    public static var historyPlayExternal: String { t("history.playExternal", "外部播放器") }
     public static var historyCopyLink: String { t("history.copyLink", "复制链接") }
 }

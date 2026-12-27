@@ -47,9 +47,7 @@
 "history.downloading" = "下载中";
 "history.paused" = "已暂停";
 "history.failed" = "下载失败";
-"history.playInWeb" = "App 内播放";
 "history.playInternal" = "内置播放器";
-"history.playExternal" = "外部播放器";
 "history.copyLink" = "复制链接";
 
 /* 我的 - 栏目 */
@@ -71,10 +69,7 @@
 "settings.save" = "保存";
 "settings.domain.reset" = "恢复默认";
 "settings.player.title" = "播放器";
-"settings.player.desc" = "默认播放器不是「App 内」时，网页里的线路和集数会直接交给对应播放器。";
-"settings.player.web" = "App 内（网页）";
-"settings.player.internal" = "内置播放器";
-"settings.player.external" = "外部播放器";
+"settings.player.desc" = "网页里的线路、集数和立即播放会直接交给内置播放器。";
 "settings.gesture.title" = "播放器手势";
 "settings.gesture.desc" = "使用触控板在播放画面上双指上下滑动：左半边调画面亮度（仅播放器内遮罩），右半边调播放器音量（会记住，不改系统音量）。";
 "settings.gesture.brightness" = "左侧上下滑调亮度";
@@ -132,10 +127,9 @@
 "toast.navLimit" = "当前最多显示 %1$d 个栏目";
 "toast.needPlayPage" = "请在播放页使用";
 "toast.offlineMode" = "当前离线，已进入观看历史，可播放已下载的视频";
-"toast.noExternalPlayer" = "没有找到能播放 m3u8 的应用，链接已复制";
 "toast.noLines" = "还没解析到视频地址，请稍后再点";
 "toast.noSource" = "没有可用线路";
-"toast.noVideoUrl" = "这条记录还没有视频地址，请先用 App 内播放一次";
+"toast.noVideoUrl" = "这条记录还没有视频地址，请先播放一次";
 "toast.noVideoUrlShort" = "这条记录还没有视频地址";
 "toast.saveFailed" = "保存失败，请检查钥匙串权限";
 "toast.saved" = "已保存";
