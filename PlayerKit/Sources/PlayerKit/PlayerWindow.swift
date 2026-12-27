@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import AVKit
 import Combine
+import CoreImage
 import SwiftUI
 import LayoutKit
 
@@ -65,6 +66,7 @@ public final class PlayerSession: ObservableObject {
 
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var frameOutput: AVPlayerItemVideoOutput?
     private var statusObservation: NSKeyValueObservation?
     private var timeControlObservation: NSKeyValueObservation?
     private var volumeObservation: NSKeyValueObservation?
@@ -214,6 +216,11 @@ public final class PlayerSession: ObservableObject {
         let asset = AVURLAsset(url: localURL)
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        ])
+        item.add(output)
+        frameOutput = output
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self else { return }
@@ -512,6 +519,54 @@ public final class PlayerSession: ObservableObject {
         showControls(autoHideAfter: 3.0)
     }
 
+    /// 截取当前播放帧并保存最后播放快照，供宿主搜索页背景和续播使用。
+    func captureLastFrame() {
+        guard !historyKey.isEmpty else { return }
+        let time = player.currentTime()
+        let seconds = time.seconds
+        let currentMs: Int64 = (seconds.isFinite && seconds >= 0) ? Int64(seconds * 1000) : positionMs
+        let effectivePosition = currentMs > 0 ? currentMs : positionMs
+        var effectiveDuration = durationMs
+        if let total = player.currentItem?.duration.seconds, total.isFinite, total > 0 {
+            effectiveDuration = Int64(total * 1000)
+        }
+        let image = captureCurrentFrameImage()
+        let snapshot = LastPlaybackSnapshot(
+            historyKey: historyKey,
+            episodeKey: currentEpisode?.key ?? "",
+            episodeName: currentEpisode?.name ?? "",
+            title: title,
+            positionMs: effectivePosition,
+            durationMs: effectiveDuration,
+            averageLuminance: image.map { PlayerLastFrameStore.averageLuminance(of: $0) } ?? 0,
+            capturedAt: Int64(Date().timeIntervalSince1970 * 1000)
+        )
+        PlayerLastFrameStore.shared.save(image: image, snapshot: snapshot)
+    }
+
+    private func captureCurrentFrameImage() -> CGImage? {
+        let time = player.currentTime()
+        if let output = frameOutput,
+           output.hasNewPixelBuffer(forItemTime: time),
+           let buffer = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
+            let ciImage = CIImage(cvPixelBuffer: buffer)
+            let context = CIContext(options: nil)
+            if let cg = context.createCGImage(ciImage, from: ciImage.extent) {
+                return cg
+            }
+        }
+        if let asset = player.currentItem?.asset {
+            let generator = AVAssetImageGenerator(asset: asset)
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+            generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+            if let cg = try? generator.copyCGImage(at: time, actualTime: nil) {
+                return cg
+            }
+        }
+        return nil
+    }
+
     public func stop() {
         reportProgress(force: true)
         player.pause()
@@ -526,6 +581,7 @@ public final class PlayerSession: ObservableObject {
         downloadCancellable?.cancel()
         gestureHintWorkItem?.cancel()
         controlsHideWorkItem?.cancel()
+        frameOutput = nil
         showCursor()
         for observer in cursorObservers {
             NotificationCenter.default.removeObserver(observer)
@@ -1369,15 +1425,18 @@ public final class PlayerHost: ObservableObject {
     private init() {}
 
     public func present(_ session: PlayerSession) {
-        close()
+        close(captureLastFrame: false)
         self.session = session
         session.onClose = { [weak self] in
             self?.close()
         }
     }
 
-    public func close() {
+    public func close(captureLastFrame: Bool = true) {
         guard let session else { return }
+        if captureLastFrame {
+            session.captureLastFrame()
+        }
         self.session = nil
         session.stop()
     }

@@ -20,6 +20,8 @@
 "search.placeholder" = "Title or actor";
 "search.action" = "Search";
 "search.dialog.title" = "Search Videos";
+"search.resumeHint" = "Click empty area to resume: %1$@ · %2$@ · %3$@";
+"search.resumeHintSimple" = "Click empty area to resume: %1$@ · %2$@";
 
 /* Video sources */
 "lines.title" = "Video Sources";

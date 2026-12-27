@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import WebKit
 import PlayerKit
 import LayoutKit
@@ -294,6 +295,7 @@ struct ContentView: View {
 struct SearchHomeView: View {
     @ObservedObject var controller: BrowserController
     @ObservedObject var layout = LayoutMetrics.shared
+    @ObservedObject var lastFrame = PlayerLastFrameStore.shared
 
     private func submit() {
         let keyword = controller.searchHomeKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -302,23 +304,75 @@ struct SearchHomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer()
+        ZStack {
+            Color(red: 0.055, green: 0.055, blue: 0.07)
+            if let image = lastFrame.frameImage {
+                backgroundLayer(image: image)
+            }
+
+            VStack(spacing: 0) {
+                Spacer()
+                searchCard
+                Spacer()
+            }
+
+            if let snapshot = lastFrame.snapshot, lastFrame.frameImage != nil {
+                VStack {
+                    Spacer()
+                    Text(resumeHint(snapshot))
+                        .layoutFont(.callout)
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, layout.padding(16))
+                        .padding(.vertical, layout.padding(9))
+                        .background(Color.black.opacity(0.72), in: Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.45), radius: layout.size(6), y: layout.size(2))
+                        .padding(.horizontal, layout.padding(24))
+                        .padding(.bottom, layout.padding(22))
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func backgroundLayer(image: NSImage) -> some View {
+        GeometryReader { geo in
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
+        }
+        .ignoresSafeArea()
+        .contentShape(Rectangle())
+        .onTapGesture {
+            controller.resumeLastPlayback()
+        }
+    }
+
+    private var searchCard: some View {
+        VStack(spacing: layout.spacing(8)) {
             Text(L("app.displayName", "WebFilm"))
                 .font(.system(size: layout.font(.largeTitle), weight: .bold))
                 .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.6), radius: layout.size(4), y: layout.size(1))
             Text(L("search.subtitle", "输入片名或演员，搜索影视资源"))
                 .font(.system(size: layout.font(.callout)))
-                .foregroundStyle(.secondary)
-                .padding(.top, layout.spacing(8))
+                .foregroundStyle(.white.opacity(0.86))
+                .shadow(color: .black.opacity(0.6), radius: layout.size(3), y: layout.size(1))
+                .padding(.top, layout.spacing(4))
             HStack(spacing: layout.spacing(8)) {
                 TextField(L("search.placeholder", "输入片名或演员"), text: $controller.searchHomeKeyword)
                     .textFieldStyle(.plain)
                     .font(.system(size: layout.font(.body)))
+                    .foregroundStyle(.white)
                     .padding(.horizontal, layout.padding(12))
                     .frame(height: layout.controlHeight())
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: layout.radius(8)))
-                    .overlay(RoundedRectangle(cornerRadius: layout.radius(8)).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                    .background(Color.black.opacity(0.48), in: RoundedRectangle(cornerRadius: layout.radius(8)))
+                    .overlay(RoundedRectangle(cornerRadius: layout.radius(8)).stroke(Color.white.opacity(0.22), lineWidth: 1))
                     .onSubmit { submit() }
                 Button {
                     submit()
@@ -334,11 +388,30 @@ struct SearchHomeView: View {
                 .help(L("search.action", "搜索"))
             }
             .frame(maxWidth: layout.size(460))
-            .padding(.top, layout.padding(22))
-            Spacer()
+            .padding(.top, layout.padding(14))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.055, green: 0.055, blue: 0.07))
+        .padding(layout.padding(24))
+        .background {
+            RoundedRectangle(cornerRadius: layout.radius(18))
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: layout.radius(18))
+                        .fill(Color.black.opacity(lastFrame.frameImage == nil ? 0.18 : 0.34))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: layout.radius(18))
+                        .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                )
+        }
+        .padding(.horizontal, layout.padding(24))
+    }
+
+    private func resumeHint(_ snapshot: LastPlaybackSnapshot) -> String {
+        let time = formatDuration(snapshot.positionMs)
+        if snapshot.episodeName.isEmpty {
+            return LF("search.resumeHintSimple", "点击空白处继续播放：%1$@ · %2$@", snapshot.title, time)
+        }
+        return LF("search.resumeHint", "点击空白处继续播放：%1$@ · %2$@ · %3$@", snapshot.title, snapshot.episodeName, time)
     }
 }
 

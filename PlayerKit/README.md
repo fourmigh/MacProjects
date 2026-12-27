@@ -49,6 +49,9 @@ PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器�
   支持 GET/HEAD/Range；重写 m3u8 里的分片/密钥/初始化段地址为本地 HTTP 地址；未下完的分片/密钥/初始化段会等待
   下载线程写好后返回，实现边下边播；直接媒体文件也可按 Range 本地播放。
 - **历史面板**：`HistoryPanel` SwiftUI 视图，宿主传入数据与动作回调（打开、下载/暂停/继续/删除、清空、复制链接、外部播放）。
+- **最后画面**：`PlayerLastFrameStore.shared` 在退出播放器时保存当前帧截图与 `LastPlaybackSnapshot`
+  （历史 key、集 key、标题、集名、进度、平均亮度）到 `~/Library/Application Support/WebFilm/last-frame.jpg/.json`，
+  宿主可用于搜索页背景、按亮度调整遮罩并实现点击续播。
 - **播放器设置界面**（`PlayerSettingsViews.swift`，可直接嵌入宿主设置页）：
   - `PlayerDefaultSettingView(onPlayerChanged:)`：默认播放器选择、Wi-Fi 自动下载开关
   - `PlayerGestureSettingView()`：左侧亮度 / 右侧音量手势开关

@@ -20,6 +20,8 @@
 "search.placeholder" = "输入片名或演员";
 "search.action" = "搜索";
 "search.dialog.title" = "搜索影片";
+"search.resumeHint" = "点击空白处继续播放：%1$@ · %2$@ · %3$@";
+"search.resumeHintSimple" = "点击空白处继续播放：%1$@ · %2$@";
 
 /* 视频线路 */
 "lines.title" = "视频线路";

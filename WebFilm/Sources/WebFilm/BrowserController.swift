@@ -1214,11 +1214,29 @@ final class BrowserController: NSObject, ObservableObject {
     func removeHistory(_ key: String) {
         historyStore.remove(key: key)
         refreshHistory()
+        if PlayerLastFrameStore.shared.snapshot?.historyKey == key {
+            PlayerLastFrameStore.shared.clear()
+        }
     }
 
     func clearHistory() {
         historyStore.clear()
         refreshHistory()
+        PlayerLastFrameStore.shared.clear()
+    }
+
+    /// 从搜索页背景点击续播：根据最后退出时的快照打开对应历史条目的当前集。
+    func resumeLastPlayback() {
+        guard let snapshot = PlayerLastFrameStore.shared.snapshot else { return }
+        guard let entry = historyStore.load().first(where: { $0.key == snapshot.historyKey }) else {
+            PlayerLastFrameStore.shared.clear()
+            return
+        }
+        if !snapshot.episodeKey.isEmpty, entry.episodes[snapshot.episodeKey] != nil {
+            openEpisode(entry, episodeKey: snapshot.episodeKey)
+        } else {
+            openHistoryWithMedia3(entry)
+        }
     }
 
     // MARK: - 下载
