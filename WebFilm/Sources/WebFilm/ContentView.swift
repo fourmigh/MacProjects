@@ -318,7 +318,6 @@ struct SearchHomeView: View {
 
             if let snapshot = lastFrame.snapshot, lastFrame.frameImage != nil {
                 VStack {
-                    Spacer()
                     Text(resumeHint(snapshot))
                         .layoutFont(.callout)
                         .foregroundStyle(.white)
@@ -330,8 +329,9 @@ struct SearchHomeView: View {
                         .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 1))
                         .shadow(color: .black.opacity(0.45), radius: layout.size(6), y: layout.size(2))
                         .padding(.horizontal, layout.padding(24))
-                        .padding(.bottom, layout.padding(22))
+                        .padding(.top, layout.padding(18))
                         .allowsHitTesting(false)
+                    Spacer()
                 }
             }
         }
