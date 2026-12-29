@@ -76,6 +76,7 @@
 "settings.gesture.volume" = "右侧上下滑调音量";
 "settings.gesture.seek" = "左右滑快进/快退";
 "settings.gesture.doubleTap" = "触控板双击暂停/播放";
+"settings.gesture.pinch" = "双指张开/捏合切换全屏";
 "settings.autoDownload.title" = "Wi-Fi 下自动下载";
 "settings.autoDownload.desc" = "自动下载历史里每部剧的当前集和下一集；系列电影按上映顺序只下载当前部和下一部。";
 "settings.accent.title" = "主题颜色";

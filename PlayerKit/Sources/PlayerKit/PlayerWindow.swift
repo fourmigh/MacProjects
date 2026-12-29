@@ -634,6 +634,9 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
         private var globalMonitor: Any?
         private var fullscreenObservers: [NSObjectProtocol] = []
         private var mode: Mode = .none
+        private var pinchAccumulated: CGFloat = 0
+        private var pinchTriggered = false
+        private var pinchResetWorkItem: DispatchWorkItem?
         private var startedLeftHalf = false
         private var totalDX: CGFloat = 0
         private var totalDY: CGFloat = 0
@@ -658,12 +661,13 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             for observer in fullscreenObservers {
                 NotificationCenter.default.removeObserver(observer)
             }
+            pinchResetWorkItem?.cancel()
         }
 
         func install() {
             guard monitor == nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.scrollWheel, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .mouseMoved]
+                matching: [.scrollWheel, .magnify, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .mouseMoved]
             ) { [weak self] event in
                 guard let self else { return event }
                 return self.handle(event)
@@ -705,6 +709,8 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
                 NotificationCenter.default.removeObserver(observer)
             }
             fullscreenObservers.removeAll()
+            pinchResetWorkItem?.cancel()
+            pinchResetWorkItem = nil
         }
 
         func enableMouseMovedEvents() {
@@ -744,7 +750,57 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             resetGesture()
         }
 
+        private func resetPinch() {
+            pinchAccumulated = 0
+            pinchTriggered = false
+        }
+
+        private func handlePinch(_ event: NSEvent, window: NSWindow) -> NSEvent? {
+            guard PlayerPreferences.shared.gesturePinchFullScreenEnabled else { return event }
+            if event.phase == .began {
+                pinchResetWorkItem?.cancel()
+                pinchResetWorkItem = nil
+                resetPinch()
+            }
+            if event.phase == .ended || event.phase == .cancelled {
+                pinchResetWorkItem?.cancel()
+                pinchResetWorkItem = nil
+                resetPinch()
+                return nil
+            }
+            if !pinchTriggered {
+                pinchAccumulated += event.magnification
+                if abs(pinchAccumulated) >= 0.20 {
+                    pinchTriggered = true
+                    let fullscreen = window.styleMask.contains(.fullScreen) || session.isFullscreen
+                    if pinchAccumulated > 0 {
+                        if !fullscreen {
+                            window.toggleFullScreen(nil)
+                            session.showControls(autoHideAfter: 3.0)
+                        }
+                    } else if fullscreen {
+                        window.toggleFullScreen(nil)
+                        session.showControls(autoHideAfter: 3.0)
+                    }
+                }
+            }
+            if event.phase.isEmpty {
+                pinchResetWorkItem?.cancel()
+                let item = DispatchWorkItem { [weak self] in
+                    Task { @MainActor in self?.resetPinch() }
+                }
+                pinchResetWorkItem = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
+            }
+            return nil
+        }
+
         private func handle(_ event: NSEvent) -> NSEvent? {
+            if event.type == .magnify {
+                guard let window = hostView?.window else { return event }
+                if let eventWindow = event.window, eventWindow !== window { return event }
+                return handlePinch(event, window: window)
+            }
             if event.type == .mouseMoved {
                 session.showControls(autoHideAfter: 3.0)
                 return event

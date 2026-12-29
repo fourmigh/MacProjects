@@ -99,6 +99,14 @@ public struct PlayerGestureSettingView: View {
                     .layoutFont(.body)
             }
             .toggleStyle(.switch)
+            Toggle(isOn: Binding(
+                get: { prefs.gesturePinchFullScreenEnabled },
+                set: { prefs.gesturePinchFullScreenEnabled = $0 }
+            )) {
+                Text(PlayerStrings.gesturePinchSetting)
+                    .layoutFont(.body)
+            }
+            .toggleStyle(.switch)
         }
     }
 }

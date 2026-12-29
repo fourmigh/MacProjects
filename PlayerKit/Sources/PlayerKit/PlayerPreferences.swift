@@ -18,6 +18,7 @@ public final class PlayerPreferences: ObservableObject {
         static let gestureVolume = "player.gestureVolume"
         static let gestureSeek = "player.gestureSeek"
         static let gestureDoubleTap = "player.gestureDoubleTap"
+        static let gesturePinchFullScreen = "player.gesturePinchFullScreen"
     }
 
     public static let defaultAccent: UInt32 = 0xFF5B8DEF
@@ -128,6 +129,18 @@ public final class PlayerPreferences: ObservableObject {
         set {
             objectWillChange.send()
             defaults.set(newValue, forKey: Key.gestureDoubleTap)
+        }
+    }
+
+    /// 触控板双指张开/捏合切换全屏。
+    public var gesturePinchFullScreenEnabled: Bool {
+        get {
+            if defaults.object(forKey: Key.gesturePinchFullScreen) == nil { return true }
+            return defaults.bool(forKey: Key.gesturePinchFullScreen)
+        }
+        set {
+            objectWillChange.send()
+            defaults.set(newValue, forKey: Key.gesturePinchFullScreen)
         }
     }
 

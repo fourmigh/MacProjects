@@ -40,6 +40,7 @@ PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器�
   `PlayerView` 内建触控板手势监听（触控板左半边上下滑调画面遮罩亮度，右半边上下滑调播放器音量，
   左右滑快进/快退；拿不到触摸点时回退到鼠标指针在画面中的左右半边），不修改系统亮度/音量。
   触控板双击/鼠标双击任意位置暂停或播放（原始触摸检测 + 应用级/全局单击监听，带去重），不受鼠标指针位置限制。
+  触控板双指张开/捏合切换全屏（窗口标准全屏）。
   全屏和画中画由顶栏自定义按钮接管（全屏走窗口标准全屏，画中画用独立 AVPlayerLayer 驱动
   AVPictureInPictureController），并关闭 AVPlayerView 左上角全部原生悬浮按钮。
 - **下载**：`VideoDownloadManager.shared`（`ObservableObject`）：`enqueue` / `focus` / `pause` / `resume` /

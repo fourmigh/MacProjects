@@ -63,6 +63,7 @@ public enum PlayerStrings {
     public static var gestureVolumeSetting: String { t("settings.gesture.volume", "右侧上下滑调音量") }
     public static var gestureSeekSetting: String { t("settings.gesture.seek", "左右滑快进/快退") }
     public static var gestureDoubleTapSetting: String { t("settings.gesture.doubleTap", "触控板双击暂停/播放") }
+    public static var gesturePinchSetting: String { t("settings.gesture.pinch", "双指张开/捏合切换全屏") }
 
     public static var historyTitle: String { t("history.title", "观看历史") }
     public static var historyEmpty: String { t("history.empty", "还没有观看记录") }
