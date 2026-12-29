@@ -42,7 +42,7 @@ Android 版 [`WebFilm`](../../AndroidProjects/WebFilm) 的原生 macOS 移植：
 
 ```
 WebFilm/
-├── Package.swift              # 依赖同级 ../PlayerKit、../MovieDb、../KeychainKit 与 ../LayoutKit
+├── Package.swift              # 依赖同级 ../PlayerKit、../MovieDb、../KeychainKit、../LayoutKit 与 ../LanLink
 ├── app.json                   # AppInstaller 打包声明
 ├── Sources/WebFilm/           # BrowserController、ContentView、MineView、PageInjector、HistorySyncService 等
 ├── Resources/
@@ -58,6 +58,7 @@ WebFilm/
 - [`../MovieDb`](../MovieDb/README.md)：TMDb 系列解析与缓存；
 - [`../KeychainKit`](../KeychainKit/README.md)：TMDb Key 等敏感数据的 Keychain 读写与迁移；
 - [`../LayoutKit`](../LayoutKit/README.md)：界面控件按窗口大小与黄金比例缩放，播放器控件放大比例约为普通界面的一半；
+- [`../GestureKit`](../GestureKit/README.md)：通用触控板手势识别与窗口全屏切换，PlayerKit 手势功能的底层实现；
 - [`../LanLink`](../LanLink/README.md)：局域网加密通道（Bonjour 广播、数字比对配对、长期公钥固定、AES-GCM 路由收发），与 Android 版线协议一致。
   WebFilm 在 `Sync/HistorySyncService.swift` 里注册 `history/sync` 路由，业务负载是 PlayerKit 的历史快照。
 

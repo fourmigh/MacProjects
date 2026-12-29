@@ -5,6 +5,7 @@ import Combine
 import CoreImage
 import SwiftUI
 import LayoutKit
+import GestureKit
 
 /// 一次内置播放会话：管理 AVPlayer、播放列表切集、进度回传。
 @MainActor
@@ -630,13 +631,12 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
 
         var session: PlayerSession
         weak var hostView: NSView?
-        private var monitor: Any?
-        private var globalMonitor: Any?
-        private var fullscreenObservers: [NSObjectProtocol] = []
+        private let trackpadMonitor = TrackpadGestureMonitor()
+        private let pinchGesture = PinchFullScreenGesture(
+            isEnabled: { PlayerPreferences.shared.gesturePinchFullScreenEnabled }
+        )
+        private var fullScreenObserver: WindowFullScreenObserver?
         private var mode: Mode = .none
-        private var pinchAccumulated: CGFloat = 0
-        private var pinchTriggered = false
-        private var pinchResetWorkItem: DispatchWorkItem?
         private var startedLeftHalf = false
         private var totalDX: CGFloat = 0
         private var totalDY: CGFloat = 0
@@ -651,85 +651,53 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             self.session = session
         }
 
-        deinit {
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-            }
-            if let globalMonitor {
-                NSEvent.removeMonitor(globalMonitor)
-            }
-            for observer in fullscreenObservers {
-                NotificationCenter.default.removeObserver(observer)
-            }
-            pinchResetWorkItem?.cancel()
-        }
-
         func install() {
-            guard monitor == nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.scrollWheel, .magnify, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .mouseMoved]
-            ) { [weak self] event in
-                guard let self else { return event }
-                return self.handle(event)
+            trackpadMonitor.onActivity = { [weak self] in
+                self?.session.showControls(autoHideAfter: 3.0)
             }
-            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
-                let clicks = event.clickCount
-                guard clicks >= 2 else { return }
-                Task { @MainActor in
-                    guard let self, NSApp.isActive else { return }
-                    self.session.triggerDoubleTapGesture()
-                }
+            trackpadMonitor.onDoubleClick = { [weak self] in
+                guard let self else { return }
+                self.session.showControls(autoHideAfter: 3.0)
+                self.session.triggerDoubleTapGesture()
             }
-            let center = NotificationCenter.default
-            let enter = center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: nil, queue: .main) { [weak self] note in
-                Task { @MainActor in
-                    guard let self, let window = self.hostView?.window, (note.object as? NSWindow) === window else { return }
-                    self.session.isFullscreen = true
-                }
+            trackpadMonitor.onGlobalDoubleClick = { [weak self] in
+                self?.session.triggerDoubleTapGesture()
             }
-            let exit = center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: nil, queue: .main) { [weak self] note in
-                Task { @MainActor in
-                    guard let self, let window = self.hostView?.window, (note.object as? NSWindow) === window else { return }
-                    self.session.isFullscreen = false
-                }
+            trackpadMonitor.onScroll = { [weak self] event in
+                self?.handleScroll(event) ?? false
             }
-            fullscreenObservers = [enter, exit]
+            trackpadMonitor.onMagnify = { [weak self] event in
+                self?.handleMagnify(event) ?? false
+            }
+            trackpadMonitor.install()
+
+            let observer = WindowFullScreenObserver(windowProvider: { [weak self] in
+                self?.hostView?.window
+            })
+            observer.onChange = { [weak self] fullScreen in
+                self?.session.isFullscreen = fullScreen
+            }
+            fullScreenObserver = observer
         }
 
         func remove() {
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-                self.monitor = nil
-            }
-            if let globalMonitor {
-                NSEvent.removeMonitor(globalMonitor)
-                self.globalMonitor = nil
-            }
-            for observer in fullscreenObservers {
-                NotificationCenter.default.removeObserver(observer)
-            }
-            fullscreenObservers.removeAll()
-            pinchResetWorkItem?.cancel()
-            pinchResetWorkItem = nil
+            trackpadMonitor.uninstall()
+            pinchGesture.reset()
+            fullScreenObserver?.stop()
+            fullScreenObserver = nil
+            finishWorkItem?.cancel()
+            finishWorkItem = nil
         }
 
         func enableMouseMovedEvents() {
             if let window = hostView?.window {
-                window.acceptsMouseMovedEvents = true
+                trackpadMonitor.enableMouseMovedEvents(for: window)
             } else {
                 DispatchQueue.main.async { [weak self] in
-                    self?.hostView?.window?.acceptsMouseMovedEvents = true
+                    guard let self else { return }
+                    self.trackpadMonitor.enableMouseMovedEvents(for: self.hostView?.window)
                 }
             }
-        }
-
-        /// 从滚动事件关联的触摸点里取手指在触控板上的归一化 x（0 最左，1 最右）。
-        private static func trackpadPositionX(for event: NSEvent) -> CGFloat? {
-            let touches = event.touches(matching: .touching, in: nil)
-            guard !touches.isEmpty else { return nil }
-            let xs = touches.map { $0.normalizedPosition.x }
-            guard !xs.isEmpty else { return nil }
-            return xs.reduce(0, +) / CGFloat(xs.count)
         }
 
         private func resetGesture() {
@@ -750,81 +718,23 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             resetGesture()
         }
 
-        private func resetPinch() {
-            pinchAccumulated = 0
-            pinchTriggered = false
+        private func handleMagnify(_ event: TrackpadMagnifyEvent) -> Bool {
+            guard let window = hostView?.window else { return false }
+            if let eventWindow = event.window, eventWindow !== window { return false }
+            return pinchGesture.handle(
+                magnification: event.magnification,
+                phase: event.phase,
+                window: window
+            ) { [weak self] _ in
+                self?.session.showControls(autoHideAfter: 3.0)
+            }
         }
 
-        private func handlePinch(_ event: NSEvent, window: NSWindow) -> NSEvent? {
-            guard PlayerPreferences.shared.gesturePinchFullScreenEnabled else { return event }
-            if event.phase == .began {
-                pinchResetWorkItem?.cancel()
-                pinchResetWorkItem = nil
-                resetPinch()
-            }
-            if event.phase == .ended || event.phase == .cancelled {
-                pinchResetWorkItem?.cancel()
-                pinchResetWorkItem = nil
-                resetPinch()
-                return nil
-            }
-            if !pinchTriggered {
-                pinchAccumulated += event.magnification
-                if abs(pinchAccumulated) >= 0.20 {
-                    pinchTriggered = true
-                    let fullscreen = window.styleMask.contains(.fullScreen) || session.isFullscreen
-                    if pinchAccumulated > 0 {
-                        if !fullscreen {
-                            window.toggleFullScreen(nil)
-                            session.showControls(autoHideAfter: 3.0)
-                        }
-                    } else if fullscreen {
-                        window.toggleFullScreen(nil)
-                        session.showControls(autoHideAfter: 3.0)
-                    }
-                }
-            }
-            if event.phase.isEmpty {
-                pinchResetWorkItem?.cancel()
-                let item = DispatchWorkItem { [weak self] in
-                    Task { @MainActor in self?.resetPinch() }
-                }
-                pinchResetWorkItem = item
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
-            }
-            return nil
-        }
-
-        private func handle(_ event: NSEvent) -> NSEvent? {
-            if event.type == .magnify {
-                guard let window = hostView?.window else { return event }
-                if let eventWindow = event.window, eventWindow !== window { return event }
-                return handlePinch(event, window: window)
-            }
-            if event.type == .mouseMoved {
-                session.showControls(autoHideAfter: 3.0)
-                return event
-            }
-            if event.type == .leftMouseDragged {
-                session.showControls(autoHideAfter: 3.0)
-                return event
-            }
-            if event.type == .rightMouseDown {
-                session.showControls(autoHideAfter: 3.0)
-                return event
-            }
-            if event.type == .leftMouseDown {
-                session.showControls(autoHideAfter: 3.0)
-                if event.clickCount >= 2 {
-                    session.triggerDoubleTapGesture()
-                    return nil
-                }
-                return event
-            }
+        private func handleScroll(_ event: TrackpadScrollEvent) -> Bool {
             guard let window = hostView?.window,
                   event.window === window,
                   let contentView = window.contentView else {
-                return event
+                return false
             }
             let bounds = contentView.bounds
             var point = contentView.convert(event.locationInWindow, from: nil)
@@ -833,17 +743,17 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             }
             // 顶部栏保留给控件点击，不响应手势
             if point.y > bounds.height - 56 {
-                return event
+                return false
             }
             // 只处理触控板精确滚动
-            guard event.hasPreciseScrollingDeltas else { return event }
+            guard event.hasPreciseScrollingDeltas else { return false }
             // 忽略惯性阶段
             if !event.momentumPhase.isEmpty {
-                return nil
+                return true
             }
             if event.phase == .ended || event.phase == .cancelled {
                 finishGesture(commitSeek: event.phase == .ended)
-                return nil
+                return true
             }
             if event.phase.isEmpty {
                 // 有些设备不带 phase，用短暂延时模拟手势结束
@@ -856,11 +766,10 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
                 finishWorkItem = item
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
             }
-            let inverted = event.isDirectionInvertedFromDevice
-            let deltaY = inverted ? -event.scrollingDeltaY : event.scrollingDeltaY
-            // 横向：向右滑快进、向左滑快退（与系统自然滚动方向补偿后取反）
-            let deltaX = inverted ? event.scrollingDeltaX : -event.scrollingDeltaX
-            if deltaX == 0 && deltaY == 0 { return nil }
+            // GestureKit 已补偿自然滚动；横向取反保持向右滑快进、向左滑快退
+            let deltaY = event.deltaY
+            let deltaX = -event.deltaX
+            if deltaX == 0 && deltaY == 0 { return true }
 
             session.showControls(autoHideAfter: 3.0)
             let prefs = PlayerPreferences.shared
@@ -869,7 +778,7 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
                 totalDX += deltaX
                 totalDY += deltaY
                 contentWidth = max(bounds.width, 1)
-                guard abs(totalDX) >= 6 || abs(totalDY) >= 6 else { return nil }
+                guard abs(totalDX) >= 6 || abs(totalDY) >= 6 else { return true }
                 if abs(totalDX) > abs(totalDY) {
                     if prefs.gestureSeekEnabled && session.durationMs > 0 {
                         mode = .seek
@@ -881,9 +790,6 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
                 } else {
                     // 优先用触摸跟踪视图记录的触控板物理左右半边；拿不到触摸点时回退到鼠标指针位置
                     if let touchX = session.trackpadTouchX {
-                        startedLeftHalf = touchX < 0.5
-                    } else if let touchX = Self.trackpadPositionX(for: event),
-                              touchX > 0.02, touchX < 0.98 {
                         startedLeftHalf = touchX < 0.5
                     } else {
                         startedLeftHalf = point.x < bounds.width / 2
@@ -926,7 +832,7 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             case .ignore, .none:
                 break
             }
-            return nil
+            return true
         }
     }
 }
@@ -994,97 +900,6 @@ final class PlayerPictureInPictureController: NSObject, @preconcurrency AVPictur
     }
 }
 
-/// 透明触摸跟踪视图：只读取触控板手指的物理位置（不拦截鼠标点击，滚动由局部监听处理）。
-final class PlayerTrackpadTouchView: NSView {
-    var onTouchX: ((CGFloat?) -> Void)?
-    var onDoubleTap: (() -> Void)?
-
-    private var tapStartTime: TimeInterval?
-    private var tapStartCenter: NSPoint?
-    private var tapMaxMovement: CGFloat = 0
-    private var tapMaxCount = 0
-    private var lastTapEndTime: TimeInterval?
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        configureTouchAcceptance()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        configureTouchAcceptance()
-    }
-
-    private func configureTouchAcceptance() {
-        if responds(to: NSSelectorFromString("setAcceptsTouchEvents:")) {
-            setValue(true, forKey: "acceptsTouchEvents")
-        }
-        if responds(to: NSSelectorFromString("setWantsRestingTouches:")) {
-            setValue(false, forKey: "wantsRestingTouches")
-        }
-    }
-
-    override func touchesBegan(with event: NSEvent) {
-        updateTouches(event)
-    }
-
-    override func touchesMoved(with event: NSEvent) {
-        updateTouches(event)
-    }
-
-    override func touchesEnded(with event: NSEvent) {
-        updateTouches(event)
-    }
-
-    override func touchesCancelled(with event: NSEvent) {
-        updateTouches(event)
-    }
-
-    private func updateTouches(_ event: NSEvent) {
-        let touching = event.touches(matching: .touching, in: self)
-        let positions = touching.map { $0.normalizedPosition }
-        let xs = positions.map { $0.x }
-        onTouchX?(xs.isEmpty ? nil : xs.reduce(0, +) / CGFloat(xs.count))
-
-        let now = event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime
-        if positions.isEmpty {
-            guard let start = tapStartTime else { return }
-            let duration = now - start
-            let validTap = duration >= 0 && duration <= 0.30 &&
-                tapMaxMovement <= 0.06 && tapMaxCount == 1
-            tapStartTime = nil
-            tapStartCenter = nil
-            if validTap {
-                if let last = lastTapEndTime, now - last <= 0.40 {
-                    lastTapEndTime = nil
-                    onDoubleTap?()
-                } else {
-                    lastTapEndTime = now
-                }
-            } else {
-                lastTapEndTime = nil
-            }
-            return
-        }
-
-        let center = NSPoint(
-            x: positions.map { $0.x }.reduce(0, +) / CGFloat(positions.count),
-            y: positions.map { $0.y }.reduce(0, +) / CGFloat(positions.count)
-        )
-        if let startCenter = tapStartCenter, let _ = tapStartTime {
-            let dx = center.x - startCenter.x
-            let dy = center.y - startCenter.y
-            tapMaxMovement = max(tapMaxMovement, sqrt(dx * dx + dy * dy))
-            tapMaxCount = max(tapMaxCount, positions.count)
-        } else {
-            tapStartTime = now
-            tapStartCenter = center
-            tapMaxMovement = 0
-            tapMaxCount = positions.count
-        }
-    }
-}
-
 /// 把 AVPlayerView（系统原生控制栏）嵌进 SwiftUI；亮度的黑色遮罩放在视频与控件之间，不压暗控件。
 struct AVPlayerViewRepresentable: NSViewRepresentable {
     let session: PlayerSession
@@ -1094,7 +909,7 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
 
     final class Coordinator {
         var dimView: NSView?
-        var touchView: PlayerTrackpadTouchView?
+        var touchView: TrackpadTouchView?
         var pipController: PlayerPictureInPictureController?
     }
 
@@ -1121,7 +936,7 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
             overlay.addSubview(dim)
             context.coordinator.dimView = dim
 
-            let touch = PlayerTrackpadTouchView(frame: overlay.bounds)
+            let touch = TrackpadTouchView(frame: overlay.bounds)
             touch.autoresizingMask = [.width, .height]
             touch.onTouchX = { [weak session] x in
                 session?.trackpadTouchX = x
@@ -1157,7 +972,7 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
                 context.coordinator.dimView = dim
             }
             if context.coordinator.touchView == nil {
-                let touch = PlayerTrackpadTouchView(frame: overlay.bounds)
+                let touch = TrackpadTouchView(frame: overlay.bounds)
                 touch.autoresizingMask = [.width, .height]
                 touch.onTouchX = { [weak session] x in
                     session?.trackpadTouchX = x

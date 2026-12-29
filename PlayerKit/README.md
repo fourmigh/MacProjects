@@ -13,7 +13,8 @@ Android 版 [`PlayerKit`](../../AndroidProjects/PlayerKit) 播放器模块的原
 .product(name: "PlayerKit", package: "PlayerKit")
 ```
 
-PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器界面与设置组件会随窗口尺寸缩放（播放器缩放比例约为普通界面的一半）。
+PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md) 与 [`../GestureKit`](../GestureKit/README.md)：
+LayoutKit 负责界面缩放，GestureKit 提供通用触控板手势识别和窗口全屏切换，PlayerKit 在此基础上实现播放器的亮度/音量/进度/双击/全屏映射。
 
 要求 macOS 13+，`swift-tools-version:5.9`。
 
@@ -37,10 +38,9 @@ PlayerKit 依赖同级的 [`../LayoutKit`](../LayoutKit/README.md)，播放器�
   `PlayerSession`、`PlayerHost.shared`、`PlayerView`。`PlayerLauncher.launch` 只把会话放到 `PlayerHost.shared.session`，
   由宿主在主窗口内嵌 `PlayerView`，**不再创建独立 NSWindow**。`PlayerSession` 基于 `AVPlayer`/`AVPlayerView`，
   支持选集、倍速、自动连播、续播、下载等待/失败重试；只通过 `LocalMediaServer` 播本地缓存，不回退远端直链。
-  `PlayerView` 内建触控板手势监听（触控板左半边上下滑调画面遮罩亮度，右半边上下滑调播放器音量，
-  左右滑快进/快退；拿不到触摸点时回退到鼠标指针在画面中的左右半边），不修改系统亮度/音量。
-  触控板双击/鼠标双击任意位置暂停或播放（原始触摸检测 + 应用级/全局单击监听，带去重），不受鼠标指针位置限制。
-  触控板双指张开/捏合切换全屏（窗口标准全屏）。
+  `PlayerView` 基于 GestureKit 的 `TrackpadGestureMonitor` / `TrackpadTouchView` / `PinchFullScreenGesture`：
+  触控板左半边上下滑调画面遮罩亮度，右半边上下滑调播放器音量，左右滑快进/快退（拿不到触摸点时回退到鼠标指针位置），
+  不修改系统亮度/音量；触控板双击/鼠标双击任意位置暂停或播放（带去重）；双指张开/捏合切换全屏（窗口标准全屏）。
   全屏和画中画由顶栏自定义按钮接管（全屏走窗口标准全屏，画中画用独立 AVPlayerLayer 驱动
   AVPictureInPictureController），并关闭 AVPlayerView 左上角全部原生悬浮按钮。
 - **下载**：`VideoDownloadManager.shared`（`ObservableObject`）：`enqueue` / `focus` / `pause` / `resume` /

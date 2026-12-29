@@ -15,6 +15,8 @@ else
         ../MovieDb/Sources ../MovieDb/Package.swift \
         ../KeychainKit/Sources ../KeychainKit/Package.swift \
         ../LanLink/Sources ../LanLink/Package.swift \
+        ../LayoutKit/Sources ../LayoutKit/Package.swift \
+        ../GestureKit/Sources ../GestureKit/Package.swift \
         -newer "$BINARY" -type f -print -quit 2>/dev/null)" ]; then
         NEED_BUILD=1
     fi

@@ -210,17 +210,26 @@ func computeSourceFingerprint(projectURL: URL) -> String {
     ]
     let excludedSuffixes = [".md", ".log", ".pyc", ".app"]
 
-    // Swift Package 通过本地 path 依赖的共享库也要纳入指纹，
+    // Swift Package 通过本地 path 依赖的共享库（含传递依赖）也要纳入指纹，
     // 否则共享库改动后宿主应用不会显示“代码比 App 新”。
     var roots: [(prefix: String, url: URL)] = [("", rootURL)]
-    let packageFile = rootURL.appendingPathComponent("Package.swift")
-    if let text = try? String(contentsOf: packageFile, encoding: .utf8),
-       let regex = try? NSRegularExpression(pattern: #"\.package\s*\(\s*path\s*:\s*"([^"]+)""#) {
+    let packageRegex = try? NSRegularExpression(pattern: #"\.package\s*\(\s*path\s*:\s*"([^"]+)""#)
+    var scanIndex = 0
+    while scanIndex < roots.count {
+        let current = roots[scanIndex]
+        scanIndex += 1
+        let packageFile = current.url.appendingPathComponent("Package.swift")
+        guard let text = try? String(contentsOf: packageFile, encoding: .utf8),
+              let regex = packageRegex else { continue }
         let ns = text as NSString
+        var newDeps: [URL] = []
         regex.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { match, _, _ in
             guard let match, match.numberOfRanges > 1 else { return }
             let relative = ns.substring(with: match.range(at: 1))
-            let depURL = URL(fileURLWithPath: relative, relativeTo: rootURL).standardizedFileURL
+            let depURL = URL(fileURLWithPath: relative, relativeTo: current.url).standardizedFileURL
+            newDeps.append(depURL)
+        }
+        for depURL in newDeps {
             if !roots.contains(where: { $0.url.path == depURL.path }) {
                 roots.append((depURL.lastPathComponent + "/", depURL))
             }

@@ -1,0 +1,41 @@
+# GestureKit（macOS 共享库）
+
+通用触控板手势识别与窗口全屏控制模块，独立 Swift Package，macOS 13+，不依赖具体应用或播放器。
+只负责「识别手势 + 切换窗口全屏」，具体业务含义（调亮度、音量、快进等）由宿主应用决定。
+
+## 功能
+
+- **`TrackpadGestureMonitor`**：局部监听 `scrollWheel`、`magnify`、鼠标移动/拖动/右键/双击，
+  通过回调输出 `TrackpadScrollEvent`（已按物理手指方向补偿自然滚动）、`TrackpadMagnifyEvent`、
+  双击回调（含前台全局双击）和用户活动回调；滚动/捏合回调可返回 `true` 消费事件。
+- **`TrackpadTouchView`**：透明 NSView，读取原始触控板触摸的归一化位置（左右半边）并识别单指原始双击。
+- **`PinchFullScreenGesture`**：把 magnify 事件按阶段累计（默认阈值 0.20），张开进入窗口标准全屏、
+  捏合退出全屏，一次手势只触发一次。
+- **`WindowFullScreenObserver`**：监听指定窗口进入/退出全屏。
+- **SwiftUI 修饰符**：`view.pinchToToggleFullScreen(isEnabled: true)` 一行接入双指切换全屏。
+
+## 使用
+
+```swift
+// Package.swift
+.package(path: "../GestureKit")
+.product(name: "GestureKit", package: "GestureKit")
+```
+
+```swift
+import GestureKit
+
+// SwiftUI 应用：给主视图加双指捏合切换全屏
+ContentView()
+    .pinchToToggleFullScreen(isEnabled: enabled)
+
+// 需要完整手势事件时：
+let monitor = TrackpadGestureMonitor()
+monitor.onScroll = { event in true }         // 返回 true 消费事件
+monitor.onMagnify = { event in true }
+monitor.onDoubleClick = { ... }
+monitor.onActivity = { ... }
+monitor.install()
+```
+
+窗口全屏统一走系统标准窗口全屏 `NSWindow.toggleFullScreen(nil)`，不使用自定义全屏控制器。
