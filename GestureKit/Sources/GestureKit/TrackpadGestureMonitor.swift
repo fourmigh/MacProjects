@@ -93,7 +93,8 @@ public final class TrackpadGestureMonitor {
                 window: event.window,
                 locationInWindow: event.locationInWindow,
                 magnification: event.magnification,
-                phase: event.phase
+                phase: event.phase,
+                modifierFlags: event.modifierFlags
             )
             if onMagnify?(magnify) == true { return nil }
             return event

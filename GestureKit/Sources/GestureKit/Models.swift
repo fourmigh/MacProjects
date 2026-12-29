@@ -39,17 +39,21 @@ public struct TrackpadMagnifyEvent {
     public let locationInWindow: CGPoint
     public let magnification: CGFloat
     public let phase: NSEvent.Phase
+    /// 事件携带的修饰键状态（如按住 Control 时才触发全局手势）。
+    public let modifierFlags: NSEvent.ModifierFlags
 
     public init(
         window: NSWindow?,
         locationInWindow: CGPoint,
         magnification: CGFloat,
-        phase: NSEvent.Phase
+        phase: NSEvent.Phase,
+        modifierFlags: NSEvent.ModifierFlags = []
     ) {
         self.window = window
         self.locationInWindow = locationInWindow
         self.magnification = magnification
         self.phase = phase
+        self.modifierFlags = modifierFlags
     }
 }
 

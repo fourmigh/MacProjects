@@ -27,7 +27,8 @@
 | [`PlayerKit/`](PlayerKit/README.md) | 共享库 | Swift Package：观看历史、默认播放器设置、AVPlayer 播放窗口、HLS 下载与本地播放服务 | 共享库 |
 | [`KeychainKit/`](KeychainKit/README.md) | 共享库 | Swift Package：系统 Keychain 读写与 UserDefaults 明文迁移，供各应用复用 | 共享库 |
 | [`LayoutKit/`](LayoutKit/README.md) | 共享库 | Swift Package：按窗口尺寸与黄金比例统一缩放控件、字体、间距；播放器使用较缓的缩放比例 | 共享库 |
-| [`GestureKit/`](GestureKit/README.md) | 共享库 | Swift Package：通用触控板手势识别（滚动/捏合/双击/原始触摸）与窗口全屏切换，供各应用复用 | 共享库 |
+| [`GestureKit/`](GestureKit/README.md) | 共享库 | Swift Package：通用触控板手势识别（滚动/捏合/双击/原始触摸）、全局监听、权限与窗口全屏切换，供各应用复用 | 共享库 |
+| [`TrackpadGestures/`](TrackpadGestures/README.md) | 应用 | 全局菜单栏触控板手势工具：按住 Control 双指张开/捏合切换最前台应用窗口全屏，可扩展更多手势 | 可用 |
 | [`MovieDb/`](MovieDb/README.md) | 共享库 | Swift Package：TMDb 系列电影查询、标题清洗与本地缓存 | 共享库 |
 | [`LanLink/`](LanLink/README.md) | 共享库 | Swift Package：局域网加密通道（Bonjour 广播、数字比对配对、长期公钥固定、AES-256-GCM 路由收发），与 Android 版线协议一致；WebFilm 用它与手机同步观看历史 | 共享库 |
 

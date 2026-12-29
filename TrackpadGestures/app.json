@@ -1,0 +1,24 @@
+{
+  "appName": "TrackpadGestures",
+  "bundleId": "com.caojun.trackpadgestures",
+  "executable": "TrackpadGestures",
+  "version": "1.0.0",
+  "buildVersion": "1",
+  "minSystemVersion": "13.0",
+  "entry": [".build/release/TrackpadGestures"],
+  "env": {
+    "TRACKPADGESTURES_RESOURCES": "{APP_RESOURCES}"
+  },
+  "resources": ["Resources"],
+  "infoPlist": {
+    "CFBundleDevelopmentRegion": "zh-Hans",
+    "CFBundleLocalizations": [
+      "zh-Hans",
+      "en"
+    ],
+    "LSUIElement": true
+  },
+  "setup": ["scripts/setup.sh"],
+  "ready": [".build/release/TrackpadGestures"],
+  "alwaysRunSetup": true
+}

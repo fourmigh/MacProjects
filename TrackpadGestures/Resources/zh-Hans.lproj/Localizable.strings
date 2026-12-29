@@ -1,0 +1,37 @@
+/* TrackpadGestures 本地化文案（简体中文，默认语言）。
+   新增或修改文案时，请同步更新 zh-Hans 与 en 两套文件，并保持代码里的中文默认值一致。 */
+
+/* 通用 */
+"app.displayName" = "触控板手势";
+"app.menuTitle" = "触控板手势";
+
+/* 菜单栏 */
+"menu.enabled" = "启用触控板手势";
+"menu.gesturesHeader" = "手势";
+"menu.permissionGuide" = "权限引导…";
+"menu.quit" = "退出触控板手势";
+
+/* 手势功能 */
+"gesture.fullscreen.title" = "全屏切换（按住 ⌃）";
+"gesture.fullscreen.hint" = "按住 Control 双指张开进入全屏，捏合退出全屏";
+
+/* 权限名称与状态 */
+"permission.inputMonitoring" = "输入监控";
+"permission.accessibility" = "辅助功能";
+"permission.granted" = "已授权";
+"permission.status.granted" = "%1$@：已授权";
+"permission.status.openSettings" = "%1$@：未授权，去开启…";
+
+/* 首次启动权限引导窗口 */
+"onboarding.windowTitle" = "触控板手势权限引导";
+"onboarding.title" = "授予权限以启用全局手势";
+"onboarding.detail" = "触控板手势工具需要「输入监控」来全局监听触控板手势，需要「辅助功能」来切换最前台应用窗口的全屏状态。";
+"onboarding.inputMonitoring.detail" = "用于在任意应用中监听触控板手势。";
+"onboarding.accessibility.detail" = "用于切换最前台应用窗口全屏，并在不支持时发送 ⌃⌘F。";
+"onboarding.action.openInputMonitoring" = "打开输入监控设置…";
+"onboarding.action.openAccessibility" = "打开辅助功能设置…";
+"onboarding.allGranted" = "权限已全部授予，可以开始使用。";
+"onboarding.restartHint" = "在系统设置中开启后回到这里会自动刷新；若输入监控未生效，请退出并重新打开应用。";
+"onboarding.action.recheck" = "重新检查";
+"onboarding.action.done" = "完成";
+"onboarding.action.close" = "关闭";

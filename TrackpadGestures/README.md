@@ -1,0 +1,79 @@
+# TrackpadGestures（触控板手势）
+
+独立菜单栏常驻小工具（`LSUIElement`，不占 Dock），通过全局监听触控板手势对最前台应用执行操作。
+当前内置「Control ⌃ + 双指张开/捏合切换最前台应用窗口全屏」，后续触控板手势都按功能项扩展进来。
+
+## 当前手势
+
+- **全屏切换**：按住 **Control ⌃** 再双指张开 → 最前台应用窗口进入全屏；按住 **Control ⌃** 再双指捏合 → 退出全屏。
+- 累计捏合量阈值 0.20，一次手势只触发一次，并带 0.6 秒防抖。
+- 不按 Control 时不会触发，前台应用可正常接收双指缩放。
+- 全局监听只能观察事件、不能吞掉事件，前台应用仍可能同时收到缩放。
+
+## 全屏实现顺序
+
+1. 通过辅助功能（`AXUIElement`）读取最前台应用的焦点窗口（依次尝试 `AXFocusedWindow`、`AXMainWindow`、`AXWindows` 第一个）。
+2. 设置窗口的 `AXFullScreen` 属性（进入为 true，退出为 false）；若当前状态已一致则直接成功。
+3. 属性不可设置或设置失败时，兜底向前台应用发送系统标准全屏快捷键 **⌃⌘F**。
+4. 当前应用自身在最前台（例如菜单打开时）或没有前台应用时直接忽略。
+
+## 权限
+
+在系统设置中手动开启（应用首次启动发现权限不齐会自动弹出引导窗口）：
+
+- **输入监控**：系统设置 → 隐私与安全性 → 输入监控，用于全局监听触控板手势。
+- **辅助功能**：系统设置 → 隐私与安全性 → 辅助功能，用于切换窗口全屏与发送兜底快捷键。
+
+Bundle ID：`com.caojun.trackpadgestures`。授权后可能需要退出并重新打开应用；若输入监控未生效，可在菜单里点击「权限引导…」重新查看状态。重置权限让系统下次重新弹窗：
+
+```bash
+tccutil reset ListenEvent com.caojun.trackpadgestures
+tccutil reset Accessibility com.caojun.trackpadgestures
+tccutil reset All com.caojun.trackpadgestures
+```
+
+## 菜单栏
+
+- 「启用触控板手势」总开关。
+- 「手势」分组：按功能项列出开关与提示，当前为「全屏切换（按住 ⌃）」。
+- 权限状态：已授权显示状态；未授权时点击可申请并跳转对应系统设置。
+- 「权限引导…」：重新打开权限引导窗口。
+- 「退出触控板手势」。
+
+## 构建与运行
+
+```bash
+# 本地构建并运行（源码比二进制新时自动重新构建，含签名）
+./scripts/run.sh
+
+# 用仓库根目录的安装器构建到 apps/TrackpadGestures.app
+./AppInstaller.app/Contents/MacOS/AppInstaller --build TrackpadGestures
+open apps/TrackpadGestures.app
+```
+
+- 依赖 `Command Line Tools` 自带的 `swift`（macOS 13+）和同级共享库 [`GestureKit`](../GestureKit/README.md)。
+- `scripts/setup.sh` 会先用 `plutil -lint` 校验所有 `.strings`，再以 release 构建并嵌入 `Support/Info.plist`；
+  优先用本地签名证书 `Caojun Local Code Signing`（可通过 `TRACKPADGESTURES_CODESIGN_IDENTITY` 或 `CODESIGN_IDENTITY` 指定），找不到则回退 ad-hoc。
+- `app.json` 中 `resources` 会把 `Resources/` 复制进 App 包，运行时通过环境变量 `TRACKPADGESTURES_RESOURCES` 定位文案目录。
+
+## 本地化
+
+文案资源在 `Resources/zh-Hans.lproj/` 与 `Resources/en.lproj/` 下的 `Localizable.strings` 和 `InfoPlist.strings`。
+默认语言为简体中文，缺 key 或缺翻译时回退到代码里的中文默认值；带变量文案使用 `%1$@` 等位置参数。
+改完文案需重新运行构建；临时切换语言可在调试二进制前加 `-AppleLanguages '(en)'` / `-AppleLanguages '(fr)'`（未翻译语言回退中文）。
+新增 key 时请同步更新 `zh-Hans` 与 `en` 两套 `Localizable.strings`。
+
+## 扩展新手势
+
+1. 在 `Sources/TrackpadGestures/AppState.swift` 的 `GestureFeature` 枚举里新增一个 `case`，
+   补充 `titleKey` / `titleFallback`、`hintKey` / `hintFallback`、`requiredModifiers`、`threshold`。
+2. 在 `AppState.trigger(_:spreading:)` 的 `switch` 里添加对应动作；需要新的全局事件类型或系统操作时，优先加到共享库 `GestureKit` 中复用。
+3. 在 `Resources/zh-Hans.lproj/Localizable.strings` 和 `Resources/en.lproj/Localizable.strings` 添加对应文案，
+   保持代码里的中文默认值与 `zh-Hans` 一致。
+4. 菜单栏会根据 `GestureFeature.allCases` 自动生成开关项，权限引导和总开关无需改动。
+
+## 排错
+
+- **手势没反应**：确认菜单里总开关与对应手势开关已打开、输入监控已授权；若刚授权，退出并重新打开应用。
+- **窗口没全屏**：确认辅助功能已授权；部分应用不支持 `AXFullScreen`，会走 ⌃⌘F 兜底，若仍无反应请确认该应用支持系统全屏。
+- **前台应用同时缩放了**：全局监听无法拦截 magnify 事件，属于预期行为；不按 Control 时不会触发本工具。

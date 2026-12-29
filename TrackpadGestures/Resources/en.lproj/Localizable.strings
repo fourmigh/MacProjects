@@ -1,0 +1,37 @@
+/* TrackpadGestures localization (English).
+   Keep this file in sync with zh-Hans.lproj/Localizable.strings when adding or changing keys. */
+
+/* Common */
+"app.displayName" = "TrackpadGestures";
+"app.menuTitle" = "TrackpadGestures";
+
+/* Menu bar */
+"menu.enabled" = "Enable trackpad gestures";
+"menu.gesturesHeader" = "Gestures";
+"menu.permissionGuide" = "Permission Guide…";
+"menu.quit" = "Quit TrackpadGestures";
+
+/* Gesture features */
+"gesture.fullscreen.title" = "Toggle Full Screen (hold ⌃)";
+"gesture.fullscreen.hint" = "Hold Control and spread two fingers to enter full screen, pinch to exit";
+
+/* Permission names and status */
+"permission.inputMonitoring" = "Input Monitoring";
+"permission.accessibility" = "Accessibility";
+"permission.granted" = "Granted";
+"permission.status.granted" = "%1$@: Granted";
+"permission.status.openSettings" = "%1$@: Not granted, open Settings…";
+
+/* First-launch permission guide window */
+"onboarding.windowTitle" = "TrackpadGestures Permission Guide";
+"onboarding.title" = "Grant permissions to enable global gestures";
+"onboarding.detail" = "TrackpadGestures needs Input Monitoring to listen for trackpad gestures globally, and Accessibility to toggle full screen for the frontmost app window.";
+"onboarding.inputMonitoring.detail" = "Used to detect trackpad gestures in any app.";
+"onboarding.accessibility.detail" = "Used to set the frontmost app window to full screen, with a ⌃⌘F fallback when unsupported.";
+"onboarding.action.openInputMonitoring" = "Open Input Monitoring Settings…";
+"onboarding.action.openAccessibility" = "Open Accessibility Settings…";
+"onboarding.allGranted" = "All permissions granted. You can start using it now.";
+"onboarding.restartHint" = "This window refreshes automatically after you enable permissions in System Settings. If Input Monitoring does not take effect, quit and reopen the app.";
+"onboarding.action.recheck" = "Check Again";
+"onboarding.action.done" = "Done";
+"onboarding.action.close" = "Close";
