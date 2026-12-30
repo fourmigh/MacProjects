@@ -38,9 +38,12 @@ LayoutKit 负责界面缩放，GestureKit 提供通用触控板手势识别和�
   `PlayerSession`、`PlayerHost.shared`、`PlayerView`。`PlayerLauncher.launch` 只把会话放到 `PlayerHost.shared.session`，
   由宿主在主窗口内嵌 `PlayerView`，**不再创建独立 NSWindow**。`PlayerSession` 基于 `AVPlayer`/`AVPlayerView`，
   支持选集、倍速、自动连播、续播、下载等待/失败重试；只通过 `LocalMediaServer` 播本地缓存，不回退远端直链。
-  `PlayerView` 基于 GestureKit 的 `TrackpadGestureMonitor` / `TrackpadTouchView` / `PinchFullScreenGesture`：
+  `PlayerView` 基于 GestureKit 的 `TrackpadGestureMonitor` / `TrackpadTouchView` / `WindowGestureEngine`：
   触控板左半边上下滑调画面遮罩亮度，右半边上下滑调播放器音量，左右滑快进/快退（拿不到触摸点时回退到鼠标指针位置），
-  不修改系统亮度/音量；触控板双击/鼠标双击任意位置暂停或播放（带去重）；双指张开/捏合切换全屏（窗口标准全屏）。
+  不修改系统亮度/音量；触控板双击/鼠标双击任意位置暂停或播放（带去重）；双指张开/捏合切换全屏（窗口标准全屏）；
+  三指下滑走 GestureKit 默认动作最小化窗口，三指上滑默认关闭窗口但可由宿主通过
+  `PlayerHost.shared.gestureActionOverride` 覆盖（WebFilm 覆盖为关闭播放器）。
+  播放器失焦/最小化时自动暂停，回到前台只恢复这次自动暂停的播放；手动暂停不自动继续，画中画时不自动暂停。
   全屏和画中画由顶栏自定义按钮接管（全屏走窗口标准全屏，画中画用独立 AVPlayerLayer 驱动
   AVPictureInPictureController），并关闭 AVPlayerView 左上角全部原生悬浮按钮。
 - **下载**：`VideoDownloadManager.shared`（`ObservableObject`）：`enqueue` / `focus` / `pause` / `resume` /
@@ -55,14 +58,14 @@ LayoutKit 负责界面缩放，GestureKit 提供通用触控板手势识别和�
   宿主可用于搜索页背景、按亮度调整遮罩并实现点击续播。
 - **播放器设置界面**（`PlayerSettingsViews.swift`，可直接嵌入宿主设置页）：
   - `PlayerDefaultSettingView()`：内置播放器说明、Wi-Fi 自动下载开关
-  - `PlayerGestureSettingView()`：左侧亮度 / 右侧音量手势开关
+  - `PlayerGestureSettingView()`：亮度、音量、快进/快退、双击、双指全屏、三指最小化/关闭手势开关
   - `PlayerAccentSettingView()`：主题强调色选择
   - `PlayerSettingsCard`：可复用的设置卡片容器
 - **文案**：`PlayerStrings` 提供默认中文文案，宿主可设置 `PlayerStrings.lookup` 接入自己的本地化表。
   设置界面使用以下 key（宿主可按需在自己的 `Localizable.strings` 中翻译，缺翻译回退中文）：
   `settings.player.title/desc`、`settings.autoDownload.title/desc`、
   `settings.accent.title/desc`、`accent.blue/purple/green/orange/pink/red/teal`、
-  `settings.gesture.title/desc/brightness/volume/seek/doubleTap`、`player.volume/brightness`、`player.resumeDownload`、
+  `settings.gesture.title/desc/brightness/volume/seek/doubleTap/pinch/minimize/close`、`player.volume/brightness`、`player.resumeDownload`、
   `player.localServerError`、`gesture.volume`、`gesture.brightness`、`gesture.seekForward/seekBackward`、
   `gesture.play`、`gesture.pause`，以及 `history.*` / `player.*` 等。
 

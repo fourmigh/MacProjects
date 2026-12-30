@@ -77,6 +77,8 @@
 "settings.gesture.seek" = "Horizontal swipe to seek";
 "settings.gesture.doubleTap" = "Trackpad double-tap play/pause";
 "settings.gesture.pinch" = "Two-finger spread/pinch to toggle full screen";
+"settings.gesture.minimize" = "Three-finger swipe down to minimize window";
+"settings.gesture.close" = "Three-finger swipe up to close player";
 "settings.autoDownload.title" = "Auto-Download on Wi-Fi";
 "settings.autoDownload.desc" = "Automatically downloads the current and next episode of each title in history; for movie series, only the current and next movie in release order.";
 "settings.accent.title" = "Accent Color";

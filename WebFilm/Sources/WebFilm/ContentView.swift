@@ -3,6 +3,7 @@ import AppKit
 import WebKit
 import PlayerKit
 import LayoutKit
+import GestureKit
 
 struct WebViewContainer: NSViewRepresentable {
     let webView: WKWebView
@@ -43,6 +44,19 @@ struct ContentView: View {
                 }
         }
         .preferredColorScheme(.dark)
+        .windowThreeFingerGestures(
+            isEnabled: playerHost.session == nil,
+            isActionEnabled: { action in
+                switch action {
+                case .minimizeWindow:
+                    return prefs.gestureMinimizeWindowEnabled
+                case .closeWindow:
+                    return prefs.gestureCloseWindowEnabled
+                case .enterFullScreen, .exitFullScreen:
+                    return false
+                }
+            }
+        )
         .onExitCommand {
             if playerHost.session != nil {
                 playerHost.close()

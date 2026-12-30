@@ -86,6 +86,11 @@ final class AppState: ObservableObject {
         gestureEngine.isActionEnabled = { [weak self] action in
             self?.isGestureActionEnabled(action) ?? false
         }
+        gestureEngine.onAction = { action in
+            // 仅记录日志；返回 false 表示继续执行默认目标动作。
+            NSLog("TrackpadGestures action: \(action)")
+            return false
+        }
         monitor.onMagnify = { [weak self] event in
             guard let self else { return false }
             guard event.modifierFlags.contains(.control) else {

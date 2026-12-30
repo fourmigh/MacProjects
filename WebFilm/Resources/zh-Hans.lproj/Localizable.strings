@@ -77,6 +77,8 @@
 "settings.gesture.seek" = "左右滑快进/快退";
 "settings.gesture.doubleTap" = "触控板双击暂停/播放";
 "settings.gesture.pinch" = "双指张开/捏合切换全屏";
+"settings.gesture.minimize" = "三指下滑最小化窗口";
+"settings.gesture.close" = "三指上滑关闭播放器";
 "settings.autoDownload.title" = "Wi-Fi 下自动下载";
 "settings.autoDownload.desc" = "自动下载历史里每部剧的当前集和下一集；系列电影按上映顺序只下载当前部和下一部。";
 "settings.accent.title" = "主题颜色";

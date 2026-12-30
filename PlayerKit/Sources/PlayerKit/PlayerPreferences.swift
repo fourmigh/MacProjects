@@ -19,6 +19,8 @@ public final class PlayerPreferences: ObservableObject {
         static let gestureSeek = "player.gestureSeek"
         static let gestureDoubleTap = "player.gestureDoubleTap"
         static let gesturePinchFullScreen = "player.gesturePinchFullScreen"
+        static let gestureMinimizeWindow = "player.gestureMinimizeWindow"
+        static let gestureCloseWindow = "player.gestureCloseWindow"
     }
 
     public static let defaultAccent: UInt32 = 0xFF5B8DEF
@@ -141,6 +143,30 @@ public final class PlayerPreferences: ObservableObject {
         set {
             objectWillChange.send()
             defaults.set(newValue, forKey: Key.gesturePinchFullScreen)
+        }
+    }
+
+    /// 三指下滑最小化窗口。
+    public var gestureMinimizeWindowEnabled: Bool {
+        get {
+            if defaults.object(forKey: Key.gestureMinimizeWindow) == nil { return true }
+            return defaults.bool(forKey: Key.gestureMinimizeWindow)
+        }
+        set {
+            objectWillChange.send()
+            defaults.set(newValue, forKey: Key.gestureMinimizeWindow)
+        }
+    }
+
+    /// 三指上滑关闭窗口。
+    public var gestureCloseWindowEnabled: Bool {
+        get {
+            if defaults.object(forKey: Key.gestureCloseWindow) == nil { return true }
+            return defaults.bool(forKey: Key.gestureCloseWindow)
+        }
+        set {
+            objectWillChange.send()
+            defaults.set(newValue, forKey: Key.gestureCloseWindow)
         }
     }
 

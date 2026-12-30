@@ -1,14 +1,16 @@
 # GestureKit（macOS 共享库）
 
 通用触控板手势识别与窗口全屏控制模块，独立 Swift Package，macOS 13+，不依赖具体应用或播放器。
-只负责「识别手势 + 切换窗口全屏」，具体业务含义（调亮度、音量、快进等）由宿主应用决定。
+负责识别手势、提供默认窗口动作并允许宿主覆盖，具体业务含义（调亮度、音量、快进、关闭播放器等）由宿主应用决定。
 
 ## 功能
 
-- **`TrackpadGestureMonitor`**：局部监听 `scrollWheel`、`magnify`、鼠标移动/拖动/右键/双击，
+- **`TrackpadGestureMonitor`**：局部监听 `scrollWheel`、`magnify`、`swipe`、鼠标移动/拖动/右键/双击，
   通过回调输出 `TrackpadScrollEvent`（已按物理手指方向补偿自然滚动）、`TrackpadMagnifyEvent`、
-  双击回调（含前台全局双击）和用户活动回调；滚动/捏合回调可返回 `true` 消费事件。
-- **`TrackpadTouchView`**：透明 NSView，读取原始触控板触摸的归一化位置（左右半边）并识别单指原始双击。
+  `TrackpadSwipeEvent`（三指上/下滑）、双击回调（含前台全局双击）和用户活动回调；
+  滚动/捏合/swipe 回调可返回 `true` 消费事件。
+- **`TrackpadTouchView`**：透明 NSView，读取原始触控板触摸的归一化位置（左右半边），识别单指原始双击，
+  并识别三指上下滑（`onThreeFingerSwipe`，默认位移阈值 0.18，一次手势只触发一次）。
 - **`PinchFullScreenGesture`**：把 magnify 事件按阶段累计（默认阈值 0.20），张开进入窗口标准全屏、
   捏合退出全屏，一次手势只触发一次。
 - **`WindowFullScreenObserver`**：监听指定窗口进入/退出全屏。
@@ -19,13 +21,16 @@
   （焦点窗口 → 主窗口 → 第一个窗口），失败时兜底向前台应用发送 ⌃⌘F。
 - **`FrontmostWindowController`**：最小化最前台应用窗口（`AXMinimized`，失败兜底 ⌘M）与关闭最前台应用窗口
   （点击窗口关闭按钮，失败兜底 ⌘W）。
-- **`WindowGestureEngine`**：无修饰键的窗口手势引擎，识别四个动作：双指张开进入全屏、捏合退出全屏、
-  双指下滑最小化、双指上滑关闭（默认阈值 0.20 / 120，0.6 秒防抖、一次手势只触发一次，支持消费事件与菜单开关）。
-  默认目标 `FrontmostAppWindowTarget` 操作最前台应用窗口；也可传入 `LocalWindowTarget` 直接操作宿主自己的 `NSWindow`，
-  不需要 Control 键或全局权限。宿主应用如需 Control 等修饰键或全局监听，在外层判断后转发事件即可
-  （`TrackpadGestures` 即采用此方式）。
+- **`WindowGestureEngine`**：无修饰键的窗口手势引擎，识别双指张开/捏合（进入/退出全屏）与
+  向下/向上滑（默认最小化窗口/关闭窗口；支持双指滚动事件与三指 swipe/原始触摸）。
+  默认阈值 0.20 / 120，0.6 秒防抖、一次手势只触发一次，支持消费事件与菜单开关。
+  默认目标 `FrontmostAppWindowTarget` 操作最前台应用窗口；也可传入 `LocalWindowTarget` 直接操作宿主自己的 `NSWindow`。
+  `onAction` 允许宿主覆盖默认动作：返回 `true` 表示宿主动作已处理并跳过默认 `target`，返回 `false` 则继续执行默认动作。
+  宿主应用如需 Control 等修饰键或全局监听，在外层判断后转发事件即可（`TrackpadGestures` 即采用此方式）。
 - **`GesturePermissions`**：检查/申请「辅助功能」「输入监控」权限，并跳转到对应系统设置页。
-- **SwiftUI 修饰符**：`view.pinchToToggleFullScreen(isEnabled: true)` 一行接入双指切换全屏。
+- **SwiftUI 修饰符**：`view.pinchToToggleFullScreen(isEnabled: true)` 一行接入双指切换全屏；
+  `view.windowThreeFingerGestures(isEnabled: true, isActionEnabled: ..., overrideAction: ...)` 监听当前窗口的
+  三指上/下滑（AppKit swipe 事件），不拦截鼠标点击，不影响 WebView 内容交互。
 
 ## 使用
 
@@ -77,13 +82,33 @@ if !status.allGranted {
 ```swift
 // 全局工具：默认操作最前台应用窗口，不需要按 Control
 let engine = WindowGestureEngine()
-engine.onAction = { action in print("triggered:", action) }
+engine.onAction = { action in
+    print("triggered:", action)
+    return false // false = 继续执行默认动作；true = 宿主已处理，跳过默认动作
+}
 engine.handleMagnify(event)   // 返回 true 表示消费事件
 engine.handleScroll(scrollEvent)
+engine.handleThreeFingerSwipe(.down) // 默认最小化窗口
 
 // 普通窗口应用：直接操作自己的窗口（不需要全局监听/权限）
 let localEngine = WindowGestureEngine(target: LocalWindowTarget(window: window))
+localEngine.onAction = { action in
+    if action == .closeWindow {
+        // 例如关闭播放器会话而不是窗口
+        return true
+    }
+    return false
+}
 localEngine.handleMagnify(localEvent)
+
+// SwiftUI：当前窗口三指下滑最小化、上滑关闭（可覆盖）
+ContentView()
+    .windowThreeFingerGestures(
+        overrideAction: { action in
+            // 返回 true 表示宿主动作已处理
+            return false
+        }
+    )
 ```
 
 窗口全屏统一走系统标准窗口全屏 `NSWindow.toggleFullScreen(nil)`，不使用自定义全屏控制器；

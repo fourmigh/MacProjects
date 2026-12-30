@@ -8,6 +8,8 @@ public final class TrackpadGestureMonitor {
     public var onScroll: ((TrackpadScrollEvent) -> Bool)?
     /// 返回 true 表示消费该 magnify 事件。
     public var onMagnify: ((TrackpadMagnifyEvent) -> Bool)?
+    /// 三指上/下滑时回调；返回 true 表示消费该 swipe 事件。
+    public var onThreeFingerSwipe: ((TrackpadSwipeEvent) -> Bool)?
     public var onDoubleClick: (() -> Void)?
     public var onGlobalDoubleClick: (() -> Void)?
     /// 鼠标移动、拖动、右键或单击（非双击）时回调，用于呼出控件/重置隐藏计时。
@@ -30,7 +32,7 @@ public final class TrackpadGestureMonitor {
     public func install() {
         guard localMonitor == nil else { return }
         localMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.scrollWheel, .magnify, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .mouseMoved]
+            matching: [.scrollWheel, .magnify, .swipe, .leftMouseDown, .leftMouseDragged, .rightMouseDown, .mouseMoved]
         ) { [weak self] event in
             guard let self else { return event }
             return self.handle(event)
@@ -98,6 +100,20 @@ public final class TrackpadGestureMonitor {
                 modifierFlags: event.modifierFlags
             )
             if onMagnify?(magnify) == true { return nil }
+            return event
+        case .swipe:
+            // AppKit 的三指滑动事件：只处理纵向滑动，deltaY > 0 表示向上滑。
+            guard event.deltaY != 0, abs(event.deltaY) > abs(event.deltaX) else { return event }
+            let direction: TrackpadThreeFingerSwipeDirection = event.deltaY < 0 ? .down : .up
+            let swipe = TrackpadSwipeEvent(
+                window: event.window,
+                direction: direction,
+                deltaX: event.deltaX,
+                deltaY: event.deltaY,
+                phase: event.phase,
+                modifierFlags: event.modifierFlags
+            )
+            if onThreeFingerSwipe?(swipe) == true { return nil }
             return event
         default:
             return event

@@ -1,6 +1,6 @@
 import AppKit
 
-/// 四个窗口手势动作：张开进入全屏、捏合退出全屏、双指下滑最小化、双指上滑关闭。
+/// 四个窗口手势动作：张开进入全屏、捏合退出全屏、向下滑最小化、向上滑关闭。
 public enum WindowGestureAction: Equatable, Sendable {
     case enterFullScreen
     case exitFullScreen
@@ -72,7 +72,9 @@ public final class LocalWindowTarget: WindowGestureTarget {
 /// 只负责识别四个手势并调用目标执行动作，不检查 Control 等修饰键；修饰键与全局监听由宿主应用决定。
 @MainActor
 public final class WindowGestureEngine {
-    public var onAction: ((WindowGestureAction) -> Void)?
+    /// 宿主自定义动作。返回 true 表示宿主已完整处理，跳过默认 `target`；
+    /// 返回 false 表示宿主只做前置处理（或未处理），继续执行默认动作。
+    public var onAction: ((WindowGestureAction) -> Bool)?
     /// 某动作是否启用；未设置时默认全部启用。可用于菜单开关。
     public var isActionEnabled: ((WindowGestureAction) -> Bool)?
 
@@ -83,9 +85,10 @@ public final class WindowGestureEngine {
     private enum Modality {
         case magnify
         case scroll
+        case swipe
     }
 
-    private let target: WindowGestureTarget
+    private var target: WindowGestureTarget
 
     // 捏合/张开手势状态
     private var magnifyAccumulated: CGFloat = 0
@@ -100,6 +103,7 @@ public final class WindowGestureEngine {
     private var scrollTriggered = false
     private var scrollResetWorkItem: DispatchWorkItem?
     private var lastScrollTriggerTime: TimeInterval = 0
+    private var lastSwipeTriggerTime: TimeInterval = 0
 
     public init(
         target: WindowGestureTarget? = nil,
@@ -210,6 +214,28 @@ public final class WindowGestureEngine {
         return true
     }
 
+    /// 处理一次 AppKit 三指 swipe 事件：下滑最小化、上滑关闭；宿主可覆盖。
+    @discardableResult
+    public func handleSwipe(_ event: TrackpadSwipeEvent) -> Bool {
+        // AppKit swipe 是离散事件，某些设备只上报一次或带 ended；去抖由 schedule 统一处理。
+        handleThreeFingerSwipe(event.direction)
+    }
+
+    /// 处理一次已识别的三指上下滑（如来自 `TrackpadTouchView` 原始触摸）：
+    /// 下滑默认最小化窗口，上滑默认关闭窗口；宿主可通过 `onAction` 覆盖。
+    @discardableResult
+    public func handleThreeFingerSwipe(_ direction: TrackpadThreeFingerSwipeDirection) -> Bool {
+        let action: WindowGestureAction = direction == .down ? .minimizeWindow : .closeWindow
+        guard isEnabled(action) else { return false }
+        schedule(action, modality: .swipe)
+        return true
+    }
+
+    /// 更换动作执行目标（可在窗口创建后再设置）。
+    public func setTarget(_ target: WindowGestureTarget) {
+        self.target = target
+    }
+
     public func reset() {
         resetMagnify()
         resetScroll()
@@ -229,12 +255,17 @@ public final class WindowGestureEngine {
         case .scroll:
             guard now - lastScrollTriggerTime >= debounceInterval else { return }
             lastScrollTriggerTime = now
+        case .swipe:
+            guard now - lastSwipeTriggerTime >= debounceInterval else { return }
+            lastSwipeTriggerTime = now
         }
         // 异步执行动作，避免阻塞全局事件 tap 回调
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.onAction?(action)
-            self.target.perform(action)
+            let handledByHost = self.onAction?(action) ?? false
+            if !handledByHost {
+                self.target.perform(action)
+            }
         }
     }
 

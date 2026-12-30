@@ -79,11 +79,16 @@ public final class PlayerSession: ObservableObject {
     private var controlsHideWorkItem: DispatchWorkItem?
     private var cursorHidden = false
     private var cursorObservers: [NSObjectProtocol] = []
+    private var windowLifecycleObservers: [NSObjectProtocol] = []
+    private var autoPauseWorkItem: DispatchWorkItem?
+    private var autoPausedForInactiveWindow = false
     private var lastDoubleTapAt: TimeInterval = 0
     /// 当前手指在触控板上的平均归一化 x（0 最左，1 最右），由触摸跟踪视图更新。
     var trackpadTouchX: CGFloat?
     /// 由 AVPlayerViewRepresentable 绑定，用来直接控制原生控制栏显示/隐藏。
     weak var playerView: AVPlayerView?
+    /// 由 PlayerGestureMonitorView 绑定的三指手势回调（只上报方向，业务动作由宿主决定）。
+    var onThreeFingerSwipe: ((TrackpadThreeFingerSwipeDirection) -> Void)?
     var pictureInPictureController: PlayerPictureInPictureController?
 
     public init(
@@ -124,6 +129,7 @@ public final class PlayerSession: ObservableObject {
 
         observePlayer()
         observeCursorSafety()
+        observeWindowLifecycle()
         loadCurrent(autoPlay: true)
         observeDownloads()
         showControls(autoHideAfter: 3.0)
@@ -417,6 +423,90 @@ public final class PlayerSession: ObservableObject {
         }
     }
 
+    /// 播放器不在最前端（应用切后台、窗口失焦或最小化）时自动暂停；
+    /// 回到前台时只恢复因失焦/最小化自动暂停的播放，手动暂停不自动继续。
+    private func observeWindowLifecycle() {
+        let center = NotificationCenter.default
+        let resignKey = center.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in
+                guard let self, let window = self.playerView?.window,
+                      (note.object as? NSWindow) === window else { return }
+                self.scheduleAutoPauseCheck()
+            }
+        }
+        let miniaturize = center.addObserver(forName: NSWindow.didMiniaturizeNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in
+                guard let self, let window = self.playerView?.window,
+                      (note.object as? NSWindow) === window else { return }
+                self.scheduleAutoPauseCheck()
+            }
+        }
+        let resignApp = center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.scheduleAutoPauseCheck() }
+        }
+        let becomeKey = center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in
+                guard let self, let window = self.playerView?.window,
+                      (note.object as? NSWindow) === window else { return }
+                self.resumeAfterAutoPauseIfActive()
+            }
+        }
+        let deminiaturize = center.addObserver(forName: NSWindow.didDeminiaturizeNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor in
+                guard let self, let window = self.playerView?.window,
+                      (note.object as? NSWindow) === window else { return }
+                self.resumeAfterAutoPauseIfActive()
+            }
+        }
+        let becomeActive = center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+                    Task { @MainActor in self?.resumeAfterAutoPauseIfActive() }
+                }
+            }
+        }
+        windowLifecycleObservers = [resignKey, miniaturize, resignApp, becomeKey, deminiaturize, becomeActive]
+    }
+
+    private func scheduleAutoPauseCheck() {
+        autoPauseWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            Task { @MainActor in self?.autoPauseIfWindowInactive() }
+        }
+        autoPauseWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
+    }
+
+    private func autoPauseIfWindowInactive() {
+        guard let window = playerView?.window else { return }
+        // 画中画播放时不因主窗口失焦而暂停
+        guard !isPictureInPictureActive else { return }
+        let inactive = window.isMiniaturized
+            || !NSApp.isActive
+            || (!window.isKeyWindow && window.attachedSheet == nil)
+        guard inactive else { return }
+        let playing = player.timeControlStatus == .playing || isPlaying
+        guard playing else { return }
+        autoPausedForInactiveWindow = true
+        player.pause()
+        isPlaying = false
+    }
+
+    private func resumeAfterAutoPauseIfActive() {
+        autoPauseWorkItem?.cancel()
+        guard autoPausedForInactiveWindow, !isPictureInPictureActive else { return }
+        guard let window = playerView?.window else { return }
+        let active = NSApp.isActive
+            && !window.isMiniaturized
+            && (window.isKeyWindow || window.attachedSheet != nil)
+        guard active else { return }
+        autoPausedForInactiveWindow = false
+        player.play()
+        player.rate = speed
+        isPlaying = true
+        showControls(autoHideAfter: 3.0)
+    }
+
     private func observeCursorSafety() {
         let center = NotificationCenter.default
         let resignApp = center.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -497,6 +587,8 @@ public final class PlayerSession: ObservableObject {
     }
 
     public func togglePlay() {
+        autoPauseWorkItem?.cancel()
+        autoPausedForInactiveWindow = false
         let playing = player.timeControlStatus == .playing || isPlaying
         if playing {
             player.pause()
@@ -518,6 +610,11 @@ public final class PlayerSession: ObservableObject {
         togglePlay()
         showGestureHint(playing ? PlayerStrings.gesturePause : PlayerStrings.gesturePlay)
         showControls(autoHideAfter: 3.0)
+    }
+
+    /// 三指手势只上报方向，具体动作由宿主覆盖或 GestureKit 默认动作决定。
+    func handleThreeFingerSwipe(_ direction: TrackpadThreeFingerSwipeDirection) {
+        onThreeFingerSwipe?(direction)
     }
 
     /// 截取当前播放帧并保存最后播放快照，供宿主搜索页背景和续播使用。
@@ -582,12 +679,20 @@ public final class PlayerSession: ObservableObject {
         downloadCancellable?.cancel()
         gestureHintWorkItem?.cancel()
         controlsHideWorkItem?.cancel()
+        autoPauseWorkItem?.cancel()
+        autoPauseWorkItem = nil
+        autoPausedForInactiveWindow = false
         frameOutput = nil
         showCursor()
         for observer in cursorObservers {
             NotificationCenter.default.removeObserver(observer)
         }
         cursorObservers.removeAll()
+        for observer in windowLifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        windowLifecycleObservers.removeAll()
+        onThreeFingerSwipe = nil
         gestureHint = nil
         player.replaceCurrentItem(with: nil)
     }
@@ -610,7 +715,11 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        context.coordinator.session = session
+        if context.coordinator.session !== session {
+            context.coordinator.session.onThreeFingerSwipe = nil
+            context.coordinator.session = session
+            context.coordinator.bindThreeFingerSwipe()
+        }
         context.coordinator.hostView = nsView
         context.coordinator.enableMouseMovedEvents()
     }
@@ -632,9 +741,7 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
         var session: PlayerSession
         weak var hostView: NSView?
         private let trackpadMonitor = TrackpadGestureMonitor()
-        private let pinchGesture = PinchFullScreenGesture(
-            isEnabled: { PlayerPreferences.shared.gesturePinchFullScreenEnabled }
-        )
+        private var windowGestureEngine: WindowGestureEngine?
         private var fullScreenObserver: WindowFullScreenObserver?
         private var mode: Mode = .none
         private var startedLeftHalf = false
@@ -671,6 +778,37 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             }
             trackpadMonitor.install()
 
+            let engine = WindowGestureEngine(target: LocalWindowTarget(windowProvider: { [weak self] in
+                self?.hostView?.window
+            }))
+            engine.isActionEnabled = { action in
+                let prefs = PlayerPreferences.shared
+                switch action {
+                case .enterFullScreen, .exitFullScreen:
+                    return prefs.gesturePinchFullScreenEnabled
+                case .minimizeWindow:
+                    return prefs.gestureMinimizeWindowEnabled
+                case .closeWindow:
+                    return prefs.gestureCloseWindowEnabled
+                }
+            }
+            engine.onAction = { [weak self] action in
+                // 宿主提供的动作优先；返回 true 表示已处理，不再执行 GestureKit 默认动作。
+                if let override = PlayerHost.shared.gestureActionOverride, override(action) {
+                    return true
+                }
+                guard let self else { return false }
+                switch action {
+                case .enterFullScreen, .exitFullScreen:
+                    self.session.showControls(autoHideAfter: 3.0)
+                case .minimizeWindow, .closeWindow:
+                    break
+                }
+                return false
+            }
+            windowGestureEngine = engine
+            bindThreeFingerSwipe()
+
             let observer = WindowFullScreenObserver(windowProvider: { [weak self] in
                 self?.hostView?.window
             })
@@ -680,9 +818,18 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
             fullScreenObserver = observer
         }
 
+        func bindThreeFingerSwipe() {
+            session.onThreeFingerSwipe = { [weak self] direction in
+                guard let self else { return }
+                _ = self.windowGestureEngine?.handleThreeFingerSwipe(direction)
+            }
+        }
+
         func remove() {
             trackpadMonitor.uninstall()
-            pinchGesture.reset()
+            windowGestureEngine?.reset()
+            windowGestureEngine = nil
+            session.onThreeFingerSwipe = nil
             fullScreenObserver?.stop()
             fullScreenObserver = nil
             finishWorkItem?.cancel()
@@ -721,13 +868,7 @@ struct PlayerGestureMonitorView: NSViewRepresentable {
         private func handleMagnify(_ event: TrackpadMagnifyEvent) -> Bool {
             guard let window = hostView?.window else { return false }
             if let eventWindow = event.window, eventWindow !== window { return false }
-            return pinchGesture.handle(
-                magnification: event.magnification,
-                phase: event.phase,
-                window: window
-            ) { [weak self] _ in
-                self?.session.showControls(autoHideAfter: 3.0)
-            }
+            return windowGestureEngine?.handleMagnify(event) ?? false
         }
 
         private func handleScroll(_ event: TrackpadScrollEvent) -> Bool {
@@ -944,6 +1085,9 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
             touch.onDoubleTap = { [weak session] in
                 session?.triggerDoubleTapGesture()
             }
+            touch.onThreeFingerSwipe = { [weak session] direction in
+                session?.handleThreeFingerSwipe(direction)
+            }
             overlay.addSubview(touch)
             context.coordinator.touchView = touch
 
@@ -979,6 +1123,9 @@ struct AVPlayerViewRepresentable: NSViewRepresentable {
                 }
                 touch.onDoubleTap = { [weak session] in
                     session?.triggerDoubleTapGesture()
+                }
+                touch.onThreeFingerSwipe = { [weak session] direction in
+                    session?.handleThreeFingerSwipe(direction)
                 }
                 overlay.addSubview(touch)
                 context.coordinator.touchView = touch
@@ -1292,6 +1439,10 @@ public final class PlayerHost: ObservableObject {
     public static let shared = PlayerHost()
 
     @Published public var session: PlayerSession?
+
+    /// 宿主注入的手势动作覆盖。返回 true 表示宿主已处理，跳过 GestureKit 默认动作；
+    /// 例如 WebFilm 在播放器内把三指上滑覆盖为「关闭播放器」。
+    public var gestureActionOverride: ((WindowGestureAction) -> Bool)?
 
     private init() {}
 

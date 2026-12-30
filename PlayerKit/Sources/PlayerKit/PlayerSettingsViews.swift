@@ -107,6 +107,22 @@ public struct PlayerGestureSettingView: View {
                     .layoutFont(.body)
             }
             .toggleStyle(.switch)
+            Toggle(isOn: Binding(
+                get: { prefs.gestureMinimizeWindowEnabled },
+                set: { prefs.gestureMinimizeWindowEnabled = $0 }
+            )) {
+                Text(PlayerStrings.gestureMinimizeSetting)
+                    .layoutFont(.body)
+            }
+            .toggleStyle(.switch)
+            Toggle(isOn: Binding(
+                get: { prefs.gestureCloseWindowEnabled },
+                set: { prefs.gestureCloseWindowEnabled = $0 }
+            )) {
+                Text(PlayerStrings.gestureCloseSetting)
+                    .layoutFont(.body)
+            }
+            .toggleStyle(.switch)
         }
     }
 }
