@@ -60,18 +60,9 @@ enum GestureFeature: String, CaseIterable, Identifiable {
 final class AppState: ObservableObject {
     static let shared = AppState()
 
-    @Published var isEnabled: Bool {
-        didSet {
-            guard oldValue != isEnabled else { return }
-            UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
-            if !isEnabled { resetGesture() }
-        }
-    }
-
     @Published private(set) var enabledFeatures: [String: Bool]
     @Published private(set) var permissions: GesturePermissionStatus
 
-    private static let enabledKey = "trackpadGestures.enabled"
     private static let featureKeyPrefix = "trackpadGestures.feature."
     private static let debounceInterval: TimeInterval = 0.6
 
@@ -89,11 +80,6 @@ final class AppState: ObservableObject {
 
     private init() {
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: Self.enabledKey) == nil {
-            isEnabled = true
-        } else {
-            isEnabled = defaults.bool(forKey: Self.enabledKey)
-        }
         var features: [String: Bool] = [:]
         for feature in GestureFeature.allCases {
             let key = Self.featureKeyPrefix + feature.rawValue
@@ -185,7 +171,6 @@ final class AppState: ObservableObject {
     }
 
     private func handleMagnify(_ event: TrackpadMagnifyEvent) {
-        guard isEnabled else { return }
         guard let feature = activeFeature(for: event.modifierFlags) else {
             resetGesture()
             return

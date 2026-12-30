@@ -6,16 +6,12 @@ struct MenuBarView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        Toggle(L("menu.enabled", "启用触控板手势"), isOn: $state.isEnabled)
-        Divider()
-
         Text(L("menu.gesturesHeader", "手势"))
         ForEach(GestureFeature.allCases) { feature in
             Toggle(feature.title(), isOn: Binding(
                 get: { state.isFeatureEnabled(feature) },
                 set: { state.setFeatureEnabled(feature, $0) }
             ))
-            .disabled(!state.isEnabled)
             Text(feature.hint())
         }
 

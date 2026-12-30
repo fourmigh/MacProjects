@@ -34,8 +34,7 @@ tccutil reset All com.caojun.trackpadgestures
 
 ## 菜单栏
 
-- 「启用触控板手势」总开关。
-- 「手势」分组：按功能项列出开关与提示，当前为「全屏切换（按住 ⌃）」。
+- 「手势」分组：按功能项列出开关与提示，当前为「全屏切换（按住 ⌃）」，关闭后该手势不响应（以后新增手势会各自有开关）。
 - 权限状态：已授权显示状态；未授权时点击可申请并跳转对应系统设置。
 - 「权限引导…」：重新打开权限引导窗口。
 - 「退出触控板手势」。
@@ -70,10 +69,10 @@ open apps/TrackpadGestures.app
 2. 在 `AppState.trigger(_:spreading:)` 的 `switch` 里添加对应动作；需要新的全局事件类型或系统操作时，优先加到共享库 `GestureKit` 中复用。
 3. 在 `Resources/zh-Hans.lproj/Localizable.strings` 和 `Resources/en.lproj/Localizable.strings` 添加对应文案，
    保持代码里的中文默认值与 `zh-Hans` 一致。
-4. 菜单栏会根据 `GestureFeature.allCases` 自动生成开关项，权限引导和总开关无需改动。
+4. 菜单栏会根据 `GestureFeature.allCases` 自动生成开关项，权限引导无需改动。
 
 ## 排错
 
-- **手势没反应**：确认菜单里总开关与对应手势开关已打开、输入监控已授权；若刚授权，退出并重新打开应用。
+- **手势没反应**：确认菜单里对应手势开关已打开、输入监控已授权；若刚授权，退出并重新打开应用。
 - **窗口没全屏**：确认辅助功能已授权；部分应用不支持 `AXFullScreen`，会走 ⌃⌘F 兜底，若仍无反应请确认该应用支持系统全屏。
 - **前台应用同时缩放了**：全局监听无法拦截 magnify 事件，属于预期行为；不按 Control 时不会触发本工具。

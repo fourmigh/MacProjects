@@ -6,7 +6,6 @@
 "app.menuTitle" = "TrackpadGestures";
 
 /* Menu bar */
-"menu.enabled" = "Enable trackpad gestures";
 "menu.gesturesHeader" = "Gestures";
 "menu.permissionGuide" = "Permission Guide…";
 "menu.quit" = "Quit TrackpadGestures";

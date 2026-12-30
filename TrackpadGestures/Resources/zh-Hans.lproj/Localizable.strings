@@ -6,7 +6,6 @@
 "app.menuTitle" = "触控板手势";
 
 /* 菜单栏 */
-"menu.enabled" = "启用触控板手势";
 "menu.gesturesHeader" = "手势";
 "menu.permissionGuide" = "权限引导…";
 "menu.quit" = "退出触控板手势";
