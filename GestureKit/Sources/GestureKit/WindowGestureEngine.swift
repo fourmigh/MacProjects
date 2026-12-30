@@ -78,6 +78,8 @@ public final class WindowGestureEngine {
     /// 某动作是否启用；未设置时默认全部启用。可用于菜单开关。
     public var isActionEnabled: ((WindowGestureAction) -> Bool)?
 
+    /// 需要同时按住的修饰键；默认空集合表示不需要任何按键。
+    public var requiredModifiers: NSEvent.ModifierFlags
     public var fullScreenThreshold: CGFloat
     public var swipeThreshold: CGFloat
     public var debounceInterval: TimeInterval
@@ -91,8 +93,7 @@ public final class WindowGestureEngine {
     private var target: WindowGestureTarget
 
     // 捏合/张开手势状态
-    private var magnifyAccumulated: CGFloat = 0
-    private var magnifyTriggered = false
+    private var magnifyAccumulator: MagnifyGestureAccumulator
     private var magnifyResetWorkItem: DispatchWorkItem?
     private var lastMagnifyTriggerTime: TimeInterval = 0
 
@@ -107,42 +108,41 @@ public final class WindowGestureEngine {
 
     public init(
         target: WindowGestureTarget? = nil,
+        requiredModifiers: NSEvent.ModifierFlags = [],
         fullScreenThreshold: CGFloat = 0.20,
         swipeThreshold: CGFloat = 120,
         debounceInterval: TimeInterval = 0.6
     ) {
         self.target = target ?? FrontmostAppWindowTarget()
+        self.requiredModifiers = requiredModifiers
         self.fullScreenThreshold = fullScreenThreshold
         self.swipeThreshold = swipeThreshold
         self.debounceInterval = debounceInterval
+        self.magnifyAccumulator = MagnifyGestureAccumulator(threshold: fullScreenThreshold)
     }
 
     /// 处理 magnify 事件；返回 true 表示消费（吞掉）该事件。
     @discardableResult
     public func handleMagnify(_ event: TrackpadMagnifyEvent) -> Bool {
-        guard isEnabled(.enterFullScreen) || isEnabled(.exitFullScreen) else {
+        guard matchesModifiers(event.modifierFlags),
+              isEnabled(.enterFullScreen) || isEnabled(.exitFullScreen) else {
             resetMagnify()
             return false
         }
         let phase = event.phase
         if phase == .began {
             cancelMagnifyReset()
-            magnifyAccumulated = 0
-            magnifyTriggered = false
         }
         if phase == .ended || phase == .cancelled {
             resetMagnify()
             return true
         }
-        if !magnifyTriggered {
-            magnifyAccumulated += event.magnification
-            if abs(magnifyAccumulated) >= fullScreenThreshold {
-                magnifyTriggered = true
-                let action: WindowGestureAction = magnifyAccumulated > 0
-                    ? .enterFullScreen
-                    : .exitFullScreen
-                schedule(action, modality: .magnify)
-            }
+        magnifyAccumulator.threshold = fullScreenThreshold
+        if let trigger = magnifyAccumulator.accumulate(magnification: event.magnification, phase: phase) {
+            let action: WindowGestureAction = trigger == .zoomIn
+                ? .enterFullScreen
+                : .exitFullScreen
+            schedule(action, modality: .magnify)
         }
         if phase.isEmpty {
             cancelMagnifyReset()
@@ -158,7 +158,8 @@ public final class WindowGestureEngine {
     /// 处理触控板双指滚动事件；返回 true 表示消费（吞掉）该事件。
     @discardableResult
     public func handleScroll(_ event: TrackpadScrollEvent) -> Bool {
-        guard event.hasPreciseScrollingDeltas,
+        guard matchesModifiers(event.modifierFlags),
+              event.hasPreciseScrollingDeltas,
               isEnabled(.minimizeWindow) || isEnabled(.closeWindow) else {
             resetScroll()
             return false
@@ -216,8 +217,16 @@ public final class WindowGestureEngine {
 
     /// 处理一次已识别的三指上下滑（如来自 `TrackpadTouchView` 原始触摸）：
     /// 下滑默认最小化窗口，上滑默认关闭窗口；宿主可通过 `onAction` 覆盖。
+    /// 若配置了 `requiredModifiers`，宿主需通过 `modifierFlags` 传入当前修饰键。
     @discardableResult
-    public func handleThreeFingerSwipe(_ direction: TrackpadThreeFingerSwipeDirection) -> Bool {
+    public func handleThreeFingerSwipe(
+        _ direction: TrackpadThreeFingerSwipeDirection,
+        modifierFlags: NSEvent.ModifierFlags = []
+    ) -> Bool {
+        guard matchesModifiers(modifierFlags) else {
+            reset()
+            return false
+        }
         let action: WindowGestureAction = direction == .down ? .minimizeWindow : .closeWindow
         guard isEnabled(action) else { return false }
         schedule(action, modality: .swipe)
@@ -236,6 +245,10 @@ public final class WindowGestureEngine {
 
     private func isEnabled(_ action: WindowGestureAction) -> Bool {
         isActionEnabled?(action) ?? true
+    }
+
+    private func matchesModifiers(_ modifiers: NSEvent.ModifierFlags) -> Bool {
+        requiredModifiers.isEmpty || modifiers.contains(requiredModifiers)
     }
 
     private func schedule(_ action: WindowGestureAction, modality: Modality) {
@@ -264,8 +277,7 @@ public final class WindowGestureEngine {
 
     private func resetMagnify() {
         cancelMagnifyReset()
-        magnifyAccumulated = 0
-        magnifyTriggered = false
+        magnifyAccumulator.reset()
     }
 
     private func cancelMagnifyReset() {

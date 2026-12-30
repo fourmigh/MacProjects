@@ -22,12 +22,15 @@
   （焦点窗口 → 主窗口 → 第一个窗口），失败时兜底向前台应用发送 ⌃⌘F。
 - **`FrontmostWindowController`**：最小化最前台应用窗口（`AXMinimized`，失败兜底 ⌘M）与关闭最前台应用窗口
   （点击窗口关闭按钮，失败兜底 ⌘W）。
-- **`WindowGestureEngine`**：无修饰键的窗口手势引擎，识别双指张开/捏合（进入/退出全屏）与
+- **`WindowGestureEngine`**：窗口手势引擎，识别双指张开/捏合（进入/退出全屏）与
   向下/向上滑（默认最小化窗口/关闭窗口；支持双指滚动事件与三指原始触摸）。
   默认阈值 0.20 / 120，0.6 秒防抖、一次手势只触发一次，支持消费事件与菜单开关。
+  `requiredModifiers` 默认空集合（不需要按任何按键），可传入 `.control` 等要求手势 + 按键组合；
+  不匹配时自动重置且不消费事件。
   默认目标 `FrontmostAppWindowTarget` 操作最前台应用窗口；也可传入 `LocalWindowTarget` 直接操作宿主自己的 `NSWindow`。
   `onAction` 允许宿主覆盖默认动作：返回 `true` 表示宿主动作已处理并跳过默认 `target`，返回 `false` 则继续执行默认动作。
-  宿主应用如需 Control 等修饰键或全局监听，在外层判断后转发事件即可（`TrackpadGestures` 即采用此方式）。
+- **`GlobalWindowGestureController`**：组合 `GlobalTrackpadMonitor` 与 `WindowGestureEngine` 的全局控制器，
+  传入 `requiredModifiers`（默认空）即可获得「全局监听 + 修饰键 + 四个窗口手势」；`TrackpadGestures` 传入 `.control`。
 - **`GesturePermissions`**：检查/申请「辅助功能」「输入监控」权限，并跳转到对应系统设置页。
 - **SwiftUI 修饰符**：`view.pinchToToggleFullScreen(isEnabled: true)` 一行接入双指切换全屏。
 
@@ -76,10 +79,15 @@ if !status.allGranted {
 }
 ```
 
-### 窗口手势引擎（无需修饰键）
+### 窗口手势引擎（修饰键可选，默认无需按键）
 
 ```swift
-// 全局工具：默认操作最前台应用窗口，不需要按 Control
+// 全局控制器：默认不按修饰键；传 .control 则要求 Control + 手势
+let controller = GlobalWindowGestureController(requiredModifiers: .control)
+controller.isActionEnabled = { action in true }
+controller.start()
+
+// 或直接使用引擎：默认不需要修饰键，可加 requiredModifiers: .control
 let engine = WindowGestureEngine()
 engine.onAction = { action in
     print("triggered:", action)

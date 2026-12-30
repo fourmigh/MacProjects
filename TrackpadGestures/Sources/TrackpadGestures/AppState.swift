@@ -2,8 +2,8 @@ import AppKit
 import GestureKit
 
 /// 可通过全局触控板手势触发的功能（菜单开关与文案）。
-/// 手势识别与动作执行由 GestureKit 的 `WindowGestureEngine` 提供，
-/// 这里只负责菜单开关、Control 修饰键与全局事件转发。
+/// 手势识别、Control 修饰键与全局监听由 GestureKit 的 `GlobalWindowGestureController` 处理，
+/// 这里只负责菜单开关、权限与界面。
 enum GestureFeature: String, CaseIterable, Identifiable {
     case fullScreenToggle
     case minimizeWindow
@@ -56,8 +56,7 @@ final class AppState: ObservableObject {
 
     private static let featureKeyPrefix = "trackpadGestures.feature."
 
-    private let monitor = GlobalTrackpadMonitor()
-    private let gestureEngine = WindowGestureEngine()
+    private let gestureController = GlobalWindowGestureController(requiredModifiers: .control)
     private var menuBarController: MenuBarController?
     private var onboardingController: OnboardingWindowController?
     private var refreshTimer: Timer?
@@ -83,36 +82,15 @@ final class AppState: ObservableObject {
         started = true
         refreshPermissions()
         menuBarController = MenuBarController(state: self)
-        gestureEngine.isActionEnabled = { [weak self] action in
+        gestureController.isActionEnabled = { [weak self] action in
             self?.isGestureActionEnabled(action) ?? false
         }
-        gestureEngine.onAction = { action in
-            // 仅记录日志；返回 false 表示继续执行默认目标动作。
-            NSLog("TrackpadGestures action: \(action)")
-            return false
-        }
-        monitor.onMagnify = { [weak self] event in
-            guard let self else { return false }
-            guard event.modifierFlags.contains(.control) else {
-                self.gestureEngine.reset()
-                return false
-            }
-            return self.gestureEngine.handleMagnify(event)
-        }
-        monitor.onScroll = { [weak self] event in
-            guard let self else { return false }
-            guard event.modifierFlags.contains(.control) else {
-                self.gestureEngine.reset()
-                return false
-            }
-            return self.gestureEngine.handleScroll(event)
-        }
-        monitor.install()
+        gestureController.start()
         let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshPermissions()
-                if let self, self.permissions.allGranted, !self.monitor.isInstalled {
-                    self.monitor.install()
+                if let self, self.permissions.allGranted, !self.gestureController.isInstalled {
+                    self.gestureController.start()
                 }
             }
         }
@@ -132,7 +110,7 @@ final class AppState: ObservableObject {
         enabledFeatures[feature.rawValue] = enabled
         UserDefaults.standard.set(enabled, forKey: Self.featureKeyPrefix + feature.rawValue)
         if !enabled {
-            gestureEngine.reset()
+            gestureController.reset()
         }
     }
 
@@ -158,7 +136,7 @@ final class AppState: ObservableObject {
         if (!wasInputGranted && newStatus.inputMonitoringGranted) ||
             (!wasAccessibilityGranted && newStatus.accessibilityGranted) {
             // 授权后重新安装全局事件监听，尽量立即生效（部分系统仍需重启应用）
-            monitor.reinstall()
+            gestureController.reinstall()
         }
     }
 

@@ -6,13 +6,13 @@ public final class PinchFullScreenGesture {
     public var threshold: CGFloat
     public var isEnabled: () -> Bool
 
-    private var accumulated: CGFloat = 0
-    private var triggered = false
+    private var accumulator: MagnifyGestureAccumulator
     private var resetWorkItem: DispatchWorkItem?
 
     public init(threshold: CGFloat = 0.20, isEnabled: @escaping () -> Bool = { true }) {
         self.threshold = threshold
         self.isEnabled = isEnabled
+        self.accumulator = MagnifyGestureAccumulator(threshold: threshold)
     }
 
     deinit {
@@ -29,26 +29,25 @@ public final class PinchFullScreenGesture {
         onToggle: ((Bool) -> Void)? = nil
     ) -> Bool {
         guard isEnabled() else { return false }
+        accumulator.threshold = threshold
         if phase == .began {
             cancelReset()
-            resetState()
         }
         if phase == .ended || phase == .cancelled {
             cancelReset()
-            resetState()
+            accumulator.reset()
             return true
         }
-        if !triggered {
-            accumulated += magnification
-            if abs(accumulated) >= threshold {
-                triggered = true
-                let fullScreen = WindowFullScreen.isFullScreen(window)
-                if accumulated > 0 {
-                    if !fullScreen {
-                        window.toggleFullScreen(nil)
-                        onToggle?(true)
-                    }
-                } else if fullScreen {
+        if let trigger = accumulator.accumulate(magnification: magnification, phase: phase) {
+            let fullScreen = WindowFullScreen.isFullScreen(window)
+            switch trigger {
+            case .zoomIn:
+                if !fullScreen {
+                    window.toggleFullScreen(nil)
+                    onToggle?(true)
+                }
+            case .zoomOut:
+                if fullScreen {
                     window.toggleFullScreen(nil)
                     onToggle?(false)
                 }
@@ -57,7 +56,7 @@ public final class PinchFullScreenGesture {
         if phase.isEmpty {
             resetWorkItem?.cancel()
             let item = DispatchWorkItem { [weak self] in
-                Task { @MainActor in self?.resetState() }
+                Task { @MainActor in self?.reset() }
             }
             resetWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
@@ -67,12 +66,7 @@ public final class PinchFullScreenGesture {
 
     public func reset() {
         cancelReset()
-        resetState()
-    }
-
-    private func resetState() {
-        accumulated = 0
-        triggered = false
+        accumulator.reset()
     }
 
     private func cancelReset() {
