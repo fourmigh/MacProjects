@@ -214,13 +214,6 @@ public final class WindowGestureEngine {
         return true
     }
 
-    /// 处理一次 AppKit 三指 swipe 事件：下滑最小化、上滑关闭；宿主可覆盖。
-    @discardableResult
-    public func handleSwipe(_ event: TrackpadSwipeEvent) -> Bool {
-        // AppKit swipe 是离散事件，某些设备只上报一次或带 ended；去抖由 schedule 统一处理。
-        handleThreeFingerSwipe(event.direction)
-    }
-
     /// 处理一次已识别的三指上下滑（如来自 `TrackpadTouchView` 原始触摸）：
     /// 下滑默认最小化窗口，上滑默认关闭窗口；宿主可通过 `onAction` 覆盖。
     @discardableResult

@@ -5,12 +5,13 @@
 
 ## 功能
 
-- **`TrackpadGestureMonitor`**：局部监听 `scrollWheel`、`magnify`、`swipe`、鼠标移动/拖动/右键/双击，
+- **`TrackpadGestureMonitor`**：局部监听 `scrollWheel`、`magnify`、鼠标移动/拖动/右键/双击，
   通过回调输出 `TrackpadScrollEvent`（已按物理手指方向补偿自然滚动）、`TrackpadMagnifyEvent`、
-  `TrackpadSwipeEvent`（三指上/下滑）、双击回调（含前台全局双击）和用户活动回调；
-  滚动/捏合/swipe 回调可返回 `true` 消费事件。
+  双击回调（含前台全局双击）和用户活动回调；滚动/捏合回调可返回 `true` 消费事件。
 - **`TrackpadTouchView`**：透明 NSView，读取原始触控板触摸的归一化位置（左右半边），识别单指原始双击，
   并识别三指上下滑（`onThreeFingerSwipe`，默认位移阈值 0.18，一次手势只触发一次）。
+- **`ThreeFingerSwipeRecognizer`**：可复用的三指上下滑识别器，输入当前 touching 手指归一化坐标，
+  供 `TrackpadTouchView` 等触摸视图使用。
 - **`PinchFullScreenGesture`**：把 magnify 事件按阶段累计（默认阈值 0.20），张开进入窗口标准全屏、
   捏合退出全屏，一次手势只触发一次。
 - **`WindowFullScreenObserver`**：监听指定窗口进入/退出全屏。
@@ -22,15 +23,13 @@
 - **`FrontmostWindowController`**：最小化最前台应用窗口（`AXMinimized`，失败兜底 ⌘M）与关闭最前台应用窗口
   （点击窗口关闭按钮，失败兜底 ⌘W）。
 - **`WindowGestureEngine`**：无修饰键的窗口手势引擎，识别双指张开/捏合（进入/退出全屏）与
-  向下/向上滑（默认最小化窗口/关闭窗口；支持双指滚动事件与三指 swipe/原始触摸）。
+  向下/向上滑（默认最小化窗口/关闭窗口；支持双指滚动事件与三指原始触摸）。
   默认阈值 0.20 / 120，0.6 秒防抖、一次手势只触发一次，支持消费事件与菜单开关。
   默认目标 `FrontmostAppWindowTarget` 操作最前台应用窗口；也可传入 `LocalWindowTarget` 直接操作宿主自己的 `NSWindow`。
   `onAction` 允许宿主覆盖默认动作：返回 `true` 表示宿主动作已处理并跳过默认 `target`，返回 `false` 则继续执行默认动作。
   宿主应用如需 Control 等修饰键或全局监听，在外层判断后转发事件即可（`TrackpadGestures` 即采用此方式）。
 - **`GesturePermissions`**：检查/申请「辅助功能」「输入监控」权限，并跳转到对应系统设置页。
-- **SwiftUI 修饰符**：`view.pinchToToggleFullScreen(isEnabled: true)` 一行接入双指切换全屏；
-  `view.windowThreeFingerGestures(isEnabled: true, isActionEnabled: ..., overrideAction: ...)` 监听当前窗口的
-  三指上/下滑（AppKit swipe 事件），不拦截鼠标点击，不影响 WebView 内容交互。
+- **SwiftUI 修饰符**：`view.pinchToToggleFullScreen(isEnabled: true)` 一行接入双指切换全屏。
 
 ## 使用
 
@@ -100,15 +99,6 @@ localEngine.onAction = { action in
     return false
 }
 localEngine.handleMagnify(localEvent)
-
-// SwiftUI：当前窗口三指下滑最小化、上滑关闭（可覆盖）
-ContentView()
-    .windowThreeFingerGestures(
-        overrideAction: { action in
-            // 返回 true 表示宿主动作已处理
-            return false
-        }
-    )
 ```
 
 窗口全屏统一走系统标准窗口全屏 `NSWindow.toggleFullScreen(nil)`，不使用自定义全屏控制器；

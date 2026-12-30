@@ -7,32 +7,6 @@ public enum TrackpadThreeFingerSwipeDirection: Sendable {
     case down
 }
 
-/// 一次触控板三指滑动手势事件。
-public struct TrackpadSwipeEvent {
-    public let window: NSWindow?
-    public let direction: TrackpadThreeFingerSwipeDirection
-    public let deltaX: CGFloat
-    public let deltaY: CGFloat
-    public let phase: NSEvent.Phase
-    public let modifierFlags: NSEvent.ModifierFlags
-
-    public init(
-        window: NSWindow?,
-        direction: TrackpadThreeFingerSwipeDirection,
-        deltaX: CGFloat,
-        deltaY: CGFloat,
-        phase: NSEvent.Phase,
-        modifierFlags: NSEvent.ModifierFlags = []
-    ) {
-        self.window = window
-        self.direction = direction
-        self.deltaX = deltaX
-        self.deltaY = deltaY
-        self.phase = phase
-        self.modifierFlags = modifierFlags
-    }
-}
-
 /// 一次触控板/鼠标滚动事件，方向已按物理手指移动补偿自然滚动。
 public struct TrackpadScrollEvent {
     public let window: NSWindow?

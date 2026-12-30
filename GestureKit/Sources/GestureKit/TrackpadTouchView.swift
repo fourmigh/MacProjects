@@ -9,25 +9,34 @@ public final class TrackpadTouchView: NSView {
     /// 三指上下滑时回调；一次三指手势只触发一次。
     public var onThreeFingerSwipe: ((TrackpadThreeFingerSwipeDirection) -> Void)?
     /// 三指平均纵坐标位移阈值（归一化坐标，默认 0.18）。
-    public var threeFingerSwipeThreshold: CGFloat = 0.18
+    public var threeFingerSwipeThreshold: CGFloat {
+        get { threeFingerRecognizer.threshold }
+        set { threeFingerRecognizer.threshold = newValue }
+    }
 
     private var tapStartTime: TimeInterval?
     private var tapStartCenter: NSPoint?
     private var tapMaxMovement: CGFloat = 0
     private var tapMaxCount = 0
     private var lastTapEndTime: TimeInterval?
-    private var threeActive = false
-    private var threeStartY: CGFloat = 0
-    private var threeTriggered = false
+    private let threeFingerRecognizer = ThreeFingerSwipeRecognizer()
 
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         configureTouchAcceptance()
+        configureThreeFingerRecognizer()
     }
 
     public required init?(coder: NSCoder) {
         super.init(coder: coder)
         configureTouchAcceptance()
+        configureThreeFingerRecognizer()
+    }
+
+    private func configureThreeFingerRecognizer() {
+        threeFingerRecognizer.onSwipe = { [weak self] direction in
+            self?.onThreeFingerSwipe?(direction)
+        }
     }
 
     private func configureTouchAcceptance() {
@@ -61,7 +70,7 @@ public final class TrackpadTouchView: NSView {
         let xs = positions.map { $0.x }
         onTouchX?(xs.isEmpty ? nil : xs.reduce(0, +) / CGFloat(xs.count))
 
-        updateThreeFingerSwipe(positions: positions)
+        threeFingerRecognizer.update(positions: positions)
 
         let now = event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime
         if positions.isEmpty {
@@ -101,26 +110,4 @@ public final class TrackpadTouchView: NSView {
         }
     }
 
-    private func updateThreeFingerSwipe(positions: [NSPoint]) {
-        if positions.count == 3 {
-            let avgY = positions.map { $0.y }.reduce(0, +) / CGFloat(positions.count)
-            if !threeActive {
-                threeActive = true
-                threeStartY = avgY
-                threeTriggered = false
-                return
-            }
-            guard !threeTriggered else { return }
-            let delta = avgY - threeStartY
-            if abs(delta) >= threeFingerSwipeThreshold {
-                threeTriggered = true
-                onThreeFingerSwipe?(delta > 0 ? .up : .down)
-            }
-        } else {
-            // 少于 3 指（抬起）或超过 3 指时结束本次三指手势
-            threeActive = false
-            threeStartY = 0
-            threeTriggered = false
-        }
-    }
 }
