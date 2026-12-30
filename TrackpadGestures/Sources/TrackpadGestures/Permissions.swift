@@ -162,12 +162,29 @@ struct OnboardingView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 12) {
             if state.permissions.allGranted {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Label(L("onboarding.allGranted", "权限已全部授予，可以开始使用。"), systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
+                    Text(L("onboarding.gestures.header", "按住 Control ⌃ 使用以下手势："))
+                        .font(.callout)
+                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+                        GestureHintRow(
+                            label: L("onboarding.gesture.fullscreen.label", "① 全屏切换："),
+                            text: L("onboarding.gesture.fullscreen.text", "双指张开进入全屏，捏合退出全屏")
+                        )
+                        GestureHintRow(
+                            label: L("onboarding.gesture.minimize.label", "② 最小化窗口："),
+                            text: L("onboarding.gesture.minimize.text", "双指向下滑动")
+                        )
+                        GestureHintRow(
+                            label: L("onboarding.gesture.close.label", "③ 关闭窗口："),
+                            text: L("onboarding.gesture.close.text", "双指向上滑动")
+                        )
+                    }
+                    .font(.callout)
                     Text(L(
                         "onboarding.allGrantedHint",
-                        "按住 Control 双指张开进入全屏，捏合退出全屏；此时手势由本工具接管，浏览器不会同时缩放。应用常驻菜单栏（双箭头图标），再次打开应用可回到本窗口。"
+                        "按住 Control 时手势由本工具接管，前台应用不会同时缩放或滚动。应用常驻菜单栏（双箭头图标），再次打开应用可回到本窗口。"
                     ))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -195,6 +212,20 @@ struct OnboardingView: View {
                 }
                 .keyboardShortcut(.defaultAction)
             }
+        }
+    }
+}
+
+private struct GestureHintRow: View {
+    let label: String
+    let text: String
+
+    var body: some View {
+        GridRow(alignment: .firstTextBaseline) {
+            Text(label)
+                .gridColumnAlignment(.leading)
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

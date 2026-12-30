@@ -13,6 +13,10 @@
 /* 手势功能 */
 "gesture.fullscreen.title" = "全屏切换（按住 ⌃）";
 "gesture.fullscreen.hint" = "按住 Control 双指张开进入全屏，捏合退出全屏";
+"gesture.minimize.title" = "最小化窗口（按住 ⌃）";
+"gesture.minimize.hint" = "按住 Control 双指向下滑动最小化当前窗口";
+"gesture.close.title" = "关闭窗口（按住 ⌃）";
+"gesture.close.hint" = "按住 Control 双指向上滑动关闭当前窗口";
 
 /* 权限名称与状态 */
 "permission.inputMonitoring" = "输入监控";
@@ -30,7 +34,14 @@
 "onboarding.action.openInputMonitoring" = "打开输入监控设置…";
 "onboarding.action.openAccessibility" = "打开辅助功能设置…";
 "onboarding.allGranted" = "权限已全部授予，可以开始使用。";
-"onboarding.allGrantedHint" = "按住 Control 双指张开进入全屏，捏合退出全屏；此时手势由本工具接管，浏览器不会同时缩放。应用常驻菜单栏（双箭头图标），再次打开应用可回到本窗口。";
+"onboarding.gestures.header" = "按住 Control ⌃ 使用以下手势：";
+"onboarding.gesture.fullscreen.label" = "① 全屏切换：";
+"onboarding.gesture.fullscreen.text" = "双指张开进入全屏，捏合退出全屏";
+"onboarding.gesture.minimize.label" = "② 最小化窗口：";
+"onboarding.gesture.minimize.text" = "双指向下滑动";
+"onboarding.gesture.close.label" = "③ 关闭窗口：";
+"onboarding.gesture.close.text" = "双指向上滑动";
+"onboarding.allGrantedHint" = "按住 Control 时手势由本工具接管，前台应用不会同时缩放或滚动。应用常驻菜单栏（双箭头图标），再次打开应用可回到本窗口。";
 "onboarding.restartHint" = "在系统设置中开启后回到这里会自动刷新；若输入监控未生效，请退出并重新打开应用。";
 "onboarding.action.recheck" = "重新检查";
 "onboarding.action.done" = "完成";

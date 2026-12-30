@@ -13,6 +13,10 @@
 /* Gesture features */
 "gesture.fullscreen.title" = "Toggle Full Screen (hold ⌃)";
 "gesture.fullscreen.hint" = "Hold Control and spread two fingers to enter full screen, pinch to exit";
+"gesture.minimize.title" = "Minimize Window (hold ⌃)";
+"gesture.minimize.hint" = "Hold Control and swipe two fingers down to minimize the current window";
+"gesture.close.title" = "Close Window (hold ⌃)";
+"gesture.close.hint" = "Hold Control and swipe two fingers up to close the current window";
 
 /* Permission names and status */
 "permission.inputMonitoring" = "Input Monitoring";
@@ -30,7 +34,14 @@
 "onboarding.action.openInputMonitoring" = "Open Input Monitoring Settings…";
 "onboarding.action.openAccessibility" = "Open Accessibility Settings…";
 "onboarding.allGranted" = "All permissions granted. You can start using it now.";
-"onboarding.allGrantedHint" = "Hold Control and spread two fingers to enter full screen, pinch to exit. The gesture is handled only by TrackpadGestures, so the browser will not zoom at the same time. The app lives in the menu bar (double-arrow icon); reopen the app to return to this window.";
+"onboarding.gestures.header" = "Hold Control ⌃ to use these gestures:";
+"onboarding.gesture.fullscreen.label" = "① Full Screen:";
+"onboarding.gesture.fullscreen.text" = "Spread two fingers to enter, pinch to exit";
+"onboarding.gesture.minimize.label" = "② Minimize Window:";
+"onboarding.gesture.minimize.text" = "Swipe two fingers down";
+"onboarding.gesture.close.label" = "③ Close Window:";
+"onboarding.gesture.close.text" = "Swipe two fingers up";
+"onboarding.allGrantedHint" = "While Control is held, these gestures are handled only by TrackpadGestures, so the frontmost app will not zoom or scroll at the same time. The app lives in the menu bar (double-arrow icon); reopen the app to return to this window.";
 "onboarding.restartHint" = "This window refreshes automatically after you enable permissions in System Settings. If Input Monitoring does not take effect, quit and reopen the app.";
 "onboarding.action.recheck" = "Check Again";
 "onboarding.action.done" = "Done";

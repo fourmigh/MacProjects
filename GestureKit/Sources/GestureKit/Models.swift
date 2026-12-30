@@ -11,6 +11,8 @@ public struct TrackpadScrollEvent {
     public let momentumPhase: NSEvent.Phase
     public let hasPreciseScrollingDeltas: Bool
     public let isDirectionInvertedFromDevice: Bool
+    /// 事件携带的修饰键状态（如按住 Control 时才触发全局手势）。
+    public let modifierFlags: NSEvent.ModifierFlags
 
     public init(
         window: NSWindow?,
@@ -20,7 +22,8 @@ public struct TrackpadScrollEvent {
         phase: NSEvent.Phase,
         momentumPhase: NSEvent.Phase,
         hasPreciseScrollingDeltas: Bool,
-        isDirectionInvertedFromDevice: Bool
+        isDirectionInvertedFromDevice: Bool,
+        modifierFlags: NSEvent.ModifierFlags = []
     ) {
         self.window = window
         self.locationInWindow = locationInWindow
@@ -30,6 +33,7 @@ public struct TrackpadScrollEvent {
         self.momentumPhase = momentumPhase
         self.hasPreciseScrollingDeltas = hasPreciseScrollingDeltas
         self.isDirectionInvertedFromDevice = isDirectionInvertedFromDevice
+        self.modifierFlags = modifierFlags
     }
 }
 

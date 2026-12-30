@@ -1,15 +1,17 @@
 import AppKit
 import CoreGraphics
 
-/// 全局触控板捏合/张开监听器：通过 CGEventTap 监听系统手势事件。
-/// 需要「辅助功能」权限；支持按需消费（吞掉）手势事件，避免前台应用同时缩放。
+/// 全局触控板手势监听器：通过 CGEventTap 监听系统 magnify 手势与滚动（双指滑动）事件。
+/// 需要「辅助功能」权限；支持按需消费（吞掉）事件，避免前台应用同时缩放或滚动。
 ///
 /// 注意：`NSEvent.addGlobalMonitorForEvents(matching: [.magnify])` 不会收到触控板手势事件，
-/// 因此这里直接监听 `CGEvent` 的 gesture 事件（type 29，subtype 8 = zoom）。
+/// 因此这里直接监听 `CGEvent` 的 gesture 事件（type 29，subtype 8 = zoom）与 scrollWheel 事件。
 @MainActor
 public final class GlobalTrackpadMonitor {
     /// 收到全局 magnify 事件时回调（`window` 为 nil）；返回 true 表示消费（吞掉）该事件。
     public var onMagnify: ((TrackpadMagnifyEvent) -> Bool)?
+    /// 收到全局触控板滚动（双指滑动）事件时回调（`window` 为 nil）；返回 true 表示消费（吞掉）该事件。
+    public var onScroll: ((TrackpadScrollEvent) -> Bool)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -34,7 +36,8 @@ public final class GlobalTrackpadMonitor {
         guard eventTap == nil else { return true }
         let mask: CGEventMask =
             (1 << CGEventMask(GlobalGestureEvent.gestureType)) |
-            (1 << CGEventMask(GlobalGestureEvent.magnifyType))
+            (1 << CGEventMask(GlobalGestureEvent.magnifyType)) |
+            (1 << CGEventMask(CGEventType.scrollWheel.rawValue))
         guard let tap = CGEvent.tapCreate(
             tap: .cghidEventTap,
             place: .headInsertEventTap,
@@ -85,6 +88,10 @@ public final class GlobalTrackpadMonitor {
         return onMagnify?(event) ?? false
     }
 
+    private func handleScroll(_ event: TrackpadScrollEvent) -> Bool {
+        onScroll?(event) ?? false
+    }
+
     private func reenableTap() {
         guard let eventTap else { return }
         CGEvent.tapEnable(tap: eventTap, enable: true)
@@ -96,6 +103,20 @@ public final class GlobalTrackpadMonitor {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             Task { @MainActor in monitor.reenableTap() }
             return Unmanaged.passUnretained(event)
+        }
+        if type.rawValue == CGEventType.scrollWheel.rawValue {
+            guard let scroll = GlobalGestureEvent.scrollEvent(from: event) else {
+                return Unmanaged.passUnretained(event)
+            }
+            let consumed: Bool
+            if Thread.isMainThread {
+                consumed = MainActor.assumeIsolated { monitor.handleScroll(scroll) }
+            } else {
+                consumed = DispatchQueue.main.sync {
+                    MainActor.assumeIsolated { monitor.handleScroll(scroll) }
+                }
+            }
+            return consumed ? nil : Unmanaged.passUnretained(event)
         }
         guard let payload = GlobalGestureEvent.payload(from: type.rawValue, event: event) else {
             return Unmanaged.passUnretained(event)
@@ -146,6 +167,24 @@ private enum GlobalGestureEvent {
             )
         }
         return nil
+    }
+
+    static func scrollEvent(from event: CGEvent) -> TrackpadScrollEvent? {
+        guard let nsEvent = NSEvent(cgEvent: event) else { return nil }
+        let inverted = nsEvent.isDirectionInvertedFromDevice
+        let dx = inverted ? -nsEvent.scrollingDeltaX : nsEvent.scrollingDeltaX
+        let dy = inverted ? -nsEvent.scrollingDeltaY : nsEvent.scrollingDeltaY
+        return TrackpadScrollEvent(
+            window: nil,
+            locationInWindow: .zero,
+            deltaX: dx,
+            deltaY: dy,
+            phase: nsEvent.phase,
+            momentumPhase: nsEvent.momentumPhase,
+            hasPreciseScrollingDeltas: nsEvent.hasPreciseScrollingDeltas,
+            isDirectionInvertedFromDevice: inverted,
+            modifierFlags: nsEvent.modifierFlags
+        )
     }
 
     private static func phase(from raw: Int64) -> NSEvent.Phase {

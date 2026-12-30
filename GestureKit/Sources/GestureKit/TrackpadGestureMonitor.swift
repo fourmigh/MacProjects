@@ -84,7 +84,8 @@ public final class TrackpadGestureMonitor {
                 phase: event.phase,
                 momentumPhase: event.momentumPhase,
                 hasPreciseScrollingDeltas: event.hasPreciseScrollingDeltas,
-                isDirectionInvertedFromDevice: inverted
+                isDirectionInvertedFromDevice: inverted,
+                modifierFlags: event.modifierFlags
             )
             if onScroll?(scroll) == true { return nil }
             return event
