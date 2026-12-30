@@ -8,6 +8,8 @@
 "error.invalidField" = "app.json 的 %1$@ 不合法：%2$@";
 "error.invalidBundleId" = "app.json 的 bundleId 不合法：%1$@";
 "error.missingEntry" = "app.json 缺少 entry";
+"error.bundleExecutableSingleEntry" = "app.json 设置 bundleExecutable 时，entry 只能包含一个可执行文件路径";
+"error.bundleExecutableNotFound" = "找不到可执行文件：%1$@";
 "error.invalidEnvName" = "app.json 的 env 变量名不合法：%1$@";
 "error.readyPathNotRelative" = "app.json 的 ready 路径必须是项目内相对路径：%1$@";
 "error.setupPathNotRelative" = "app.json 的 setup 路径必须是项目内相对路径：%1$@";

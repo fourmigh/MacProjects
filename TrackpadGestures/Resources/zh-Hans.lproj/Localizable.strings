@@ -30,7 +30,16 @@
 "onboarding.action.openInputMonitoring" = "打开输入监控设置…";
 "onboarding.action.openAccessibility" = "打开辅助功能设置…";
 "onboarding.allGranted" = "权限已全部授予，可以开始使用。";
+"onboarding.allGrantedHint" = "按住 Control 双指张开进入全屏，捏合退出全屏；此时手势由本工具接管，浏览器不会同时缩放。应用常驻菜单栏（双箭头图标），再次打开应用可回到本窗口。";
 "onboarding.restartHint" = "在系统设置中开启后回到这里会自动刷新；若输入监控未生效，请退出并重新打开应用。";
 "onboarding.action.recheck" = "重新检查";
 "onboarding.action.done" = "完成";
 "onboarding.action.close" = "关闭";
+
+/* 图文步骤 */
+"onboarding.steps.inputMonitoring" = "① 点击下方按钮打开系统设置\n② 在「隐私与安全性 → 输入监控」列表找到「触控板手势」\n③ 打开右侧开关；若未生效，请退出并重新打开应用";
+"onboarding.steps.accessibility" = "① 点击下方按钮打开系统设置\n② 在「隐私与安全性 → 辅助功能」列表找到「触控板手势」\n③ 打开右侧开关；回到本窗口会自动刷新";
+"onboarding.image.caption.inputMonitoring" = "示意图：在「输入监控」中打开「触控板手势」开关";
+"onboarding.image.caption.accessibility" = "示意图：在「辅助功能」中打开「触控板手势」开关";
+"tutorial.inputMonitoring.image" = "Tutorial/zh-Hans/input-monitoring.png";
+"tutorial.accessibility.image" = "Tutorial/zh-Hans/accessibility.png";

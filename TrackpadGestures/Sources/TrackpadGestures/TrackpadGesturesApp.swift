@@ -1,12 +1,15 @@
 import AppKit
-import SwiftUI
-import GestureKit
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Task { @MainActor in
-            AppState.shared.start()
-        }
+        AppState.shared.start()
+    }
+
+    /// 已在运行时再次双击应用图标，重新显示权限引导窗口作为可见入口。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        AppState.shared.showOnboarding()
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -15,21 +18,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct TrackpadGesturesApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var state = AppState.shared
+enum TrackpadGesturesApp {
+    @MainActor
+    private static var appDelegate: AppDelegate?
 
-    init() {
-        NSApplication.shared.setActivationPolicy(.accessory)
-    }
-
-    var body: some Scene {
-        MenuBarExtra {
-            MenuBarView(state: state)
-        } label: {
-            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                .accessibilityLabel(L("app.menuTitle", "触控板手势"))
-        }
-        .menuBarExtraStyle(.menu)
+    @MainActor
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        appDelegate = delegate
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
     }
 }

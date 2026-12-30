@@ -3,24 +3,25 @@ import Foundation
 /// 文案查表：读取项目 Resources/<语言>.lproj/Localizable.strings，
 /// 缺 key 或缺翻译时回退到代码里的中文默认值。
 enum L10n {
+    /// 文案与示意图所在的资源目录。
+    static let resourcesDirectory: URL = {
+        let fm = FileManager.default
+        if let env = ProcessInfo.processInfo.environment["TRACKPADGESTURES_RESOURCES"], !env.isEmpty {
+            return URL(fileURLWithPath: env, isDirectory: true)
+        }
+        // 直接运行 .build/release/TrackpadGestures 时优先找当前目录的 Resources（开发调试用）
+        let cwdResources = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
+            .appendingPathComponent("Resources", isDirectory: true)
+        if fm.fileExists(atPath: cwdResources.appendingPathComponent("zh-Hans.lproj").path) {
+            return cwdResources
+        }
+        return (Bundle.main.resourceURL ?? URL(fileURLWithPath: fm.currentDirectoryPath))
+    }()
+
     private static let table: [String: String] = loadTable()
 
     private static func loadTable() -> [String: String] {
-        let fm = FileManager.default
-        let resourcesDir: URL
-        if let env = ProcessInfo.processInfo.environment["TRACKPADGESTURES_RESOURCES"], !env.isEmpty {
-            resourcesDir = URL(fileURLWithPath: env, isDirectory: true)
-        } else {
-            // 直接运行 .build/release/TrackpadGestures 时优先找当前目录的 Resources（开发调试用）
-            let cwdResources = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
-                .appendingPathComponent("Resources", isDirectory: true)
-            if fm.fileExists(atPath: cwdResources.appendingPathComponent("zh-Hans.lproj").path) {
-                resourcesDir = cwdResources
-            } else {
-                resourcesDir = (Bundle.main.resourceURL ?? URL(fileURLWithPath: fm.currentDirectoryPath))
-            }
-        }
-
+        let resourcesDir = resourcesDirectory
         let preferred = UserDefaults.standard.stringArray(forKey: "AppleLanguages") ?? ["zh-Hans"]
         var candidates: [String] = []
         for raw in preferred {

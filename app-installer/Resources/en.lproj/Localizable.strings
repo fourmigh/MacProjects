@@ -8,6 +8,8 @@
 "error.invalidField" = "Invalid %1$@ in app.json: %2$@";
 "error.invalidBundleId" = "Invalid bundleId in app.json: %1$@";
 "error.missingEntry" = "app.json is missing entry";
+"error.bundleExecutableSingleEntry" = "When bundleExecutable is true, entry must contain exactly one executable path";
+"error.bundleExecutableNotFound" = "Executable not found: %1$@";
 "error.invalidEnvName" = "Invalid env variable name in app.json: %1$@";
 "error.readyPathNotRelative" = "ready path in app.json must be relative to the project: %1$@";
 "error.setupPathNotRelative" = "setup path in app.json must be relative to the project: %1$@";

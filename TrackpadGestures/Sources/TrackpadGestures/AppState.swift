@@ -68,6 +68,7 @@ final class AppState: ObservableObject {
 
     private let monitor = GlobalTrackpadMonitor()
     private let fullScreenController = FrontmostFullScreenController()
+    private var menuBarController: MenuBarController?
     private var onboardingController: OnboardingWindowController?
     private var refreshTimer: Timer?
     private var started = false
@@ -97,18 +98,23 @@ final class AppState: ObservableObject {
         guard !started else { return }
         started = true
         refreshPermissions()
+        menuBarController = MenuBarController(state: self)
         monitor.onMagnify = { [weak self] event in
-            self?.handleMagnify(event)
+            self?.handleMagnify(event) ?? false
         }
         monitor.install()
         let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshPermissions() }
+            Task { @MainActor in
+                self?.refreshPermissions()
+                if let self, self.permissions.allGranted, !self.monitor.isInstalled {
+                    self.monitor.install()
+                }
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer
-        if !permissions.allGranted {
-            showOnboarding()
-        }
+        // 每次手动打开应用都显示引导/控制窗口，避免菜单栏图标拥挤时找不到入口
+        showOnboarding()
     }
 
     // MARK: - 功能开关
@@ -131,9 +137,11 @@ final class AppState: ObservableObject {
         let newStatus = GesturePermissions.currentStatus()
         guard newStatus != permissions else { return }
         let wasInputGranted = permissions.inputMonitoringGranted
+        let wasAccessibilityGranted = permissions.accessibilityGranted
         permissions = newStatus
-        if !wasInputGranted && newStatus.inputMonitoringGranted {
-            // 输入监控授权后重新安装监听，尽量立即生效（部分系统仍需重启应用）
+        if (!wasInputGranted && newStatus.inputMonitoringGranted) ||
+            (!wasAccessibilityGranted && newStatus.accessibilityGranted) {
+            // 授权后重新安装全局事件监听，尽量立即生效（部分系统仍需重启应用）
             monitor.reinstall()
         }
     }
@@ -170,10 +178,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func handleMagnify(_ event: TrackpadMagnifyEvent) {
+    /// 返回 true 表示吞掉该手势事件，避免前台应用（如浏览器）同时缩放。
+    private func handleMagnify(_ event: TrackpadMagnifyEvent) -> Bool {
         guard let feature = activeFeature(for: event.modifierFlags) else {
             resetGesture()
-            return
+            return false
         }
         if gestureFeature != feature {
             cancelReset()
@@ -189,13 +198,17 @@ final class AppState: ObservableObject {
         }
         if phase == .ended || phase == .cancelled {
             resetGesture()
-            return
+            return true
         }
         if !gestureTriggered {
             accumulated += event.magnification
             if abs(accumulated) >= feature.threshold {
                 gestureTriggered = true
-                trigger(feature, spreading: accumulated > 0)
+                let spreading = accumulated > 0
+                // 异步执行全屏操作，避免阻塞事件 tap 回调导致超时
+                Task { @MainActor [weak self] in
+                    self?.trigger(feature, spreading: spreading)
+                }
             }
         }
         if phase.isEmpty {
@@ -206,6 +219,7 @@ final class AppState: ObservableObject {
             resetWorkItem = item
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
         }
+        return true
     }
 
     private func trigger(_ feature: GestureFeature, spreading: Bool) {

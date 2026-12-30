@@ -83,6 +83,9 @@ struct AppManifest: Codable {
     let setup: [String]?
     let ready: [String]?
     let alwaysRunSetup: Bool?
+    /// 为 true 时直接把 entry 的可执行文件复制进 App 包（而不是生成启动脚本），
+    /// 适用于需要作为真正 .app 运行才能正常显示菜单栏图标等功能的应用。
+    let bundleExecutable: Bool?
 }
 
 // MARK: - 错误与工具
@@ -317,6 +320,12 @@ enum AppBuilder {
         guard let firstEntry = manifest.entry.first, !firstEntry.isEmpty else {
             throw BuildError(L("error.missingEntry", "app.json 缺少 entry"))
         }
+        if manifest.bundleExecutable == true && manifest.entry.count != 1 {
+            throw BuildError(L(
+                "error.bundleExecutableSingleEntry",
+                "app.json 设置 bundleExecutable 时，entry 只能包含一个可执行文件路径"
+            ))
+        }
         for key in (manifest.env ?? [:]).keys {
             guard isValidEnvName(key) else {
                 throw BuildError(LF("error.invalidEnvName", "app.json 的 env 变量名不合法：%1$@", key))
@@ -384,6 +393,28 @@ enum AppBuilder {
 
         _ = executable
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// 查找固定的本地代码签名证书（优先环境变量 CODESIGN_IDENTITY，其次默认证书），找不到返回 nil。
+    private static func resolveSignIdentity() -> String? {
+        if let identity = ProcessInfo.processInfo.environment["CODESIGN_IDENTITY"], !identity.isEmpty {
+            return identity
+        }
+        guard let result = try? ProcessRunner.run(
+            executable: "/usr/bin/security",
+            arguments: ["find-identity", "-v", "-p", "codesigning"],
+            cwd: nil
+        ), result.status == 0 else { return nil }
+        for line in result.output.split(separator: "\n") {
+            guard let start = line.firstIndex(of: "\""),
+                  let end = line.lastIndex(of: "\""),
+                  start < end else { continue }
+            let name = String(line[line.index(after: start)..<end])
+            if name == "Caojun Local Code Signing" {
+                return name
+            }
+        }
+        return nil
     }
 
     private static func terminateRunningApp(bundleId: String, log: (String) -> Void) {
@@ -525,10 +556,24 @@ enum AppBuilder {
         try plistData.write(to: contentsURL.appendingPathComponent("Info.plist"))
         try Data("APPL????".utf8).write(to: contentsURL.appendingPathComponent("PkgInfo"))
 
-        let launcher = makeLauncher(manifest: manifest, projectURL: projectURL)
         let executableURL = macOSURL.appendingPathComponent(executable)
-        try Data(launcher.utf8).write(to: executableURL)
-        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executableURL.path)
+        if manifest.bundleExecutable == true {
+            let first = manifest.entry[0]
+            let entryPath = first.hasPrefix("/") ? first : projectURL.path + "/" + first
+            guard fm.isExecutableFile(atPath: entryPath) else {
+                throw BuildError(LF(
+                    "error.bundleExecutableNotFound",
+                    "找不到可执行文件：%1$@",
+                    entryPath
+                ))
+            }
+            try fm.copyItem(at: URL(fileURLWithPath: entryPath), to: executableURL)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executableURL.path)
+        } else {
+            let launcher = makeLauncher(manifest: manifest, projectURL: projectURL)
+            try Data(launcher.utf8).write(to: executableURL)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executableURL.path)
+        }
 
         // 源码指纹构建戳（必须在签名前写入，让签名覆盖它）
         let buildInfo = BuildInfo(
@@ -544,9 +589,15 @@ enum AppBuilder {
         try buildInfoData.write(to: resourcesURL.appendingPathComponent("build-info.json"))
 
         status(LF("status.signingApp", "签名 %1$@.app…", appName))
+        let signIdentity: String
+        if manifest.bundleExecutable == true, let localIdentity = resolveSignIdentity() {
+            signIdentity = localIdentity
+        } else {
+            signIdentity = "-"
+        }
         let signResult = try ProcessRunner.run(
             executable: "/usr/bin/codesign",
-            arguments: ["--force", "--sign", "-", "--identifier", manifest.bundleId, stagingURL.path],
+            arguments: ["--force", "--sign", signIdentity, "--identifier", manifest.bundleId, stagingURL.path],
             cwd: nil,
             log: log
         )

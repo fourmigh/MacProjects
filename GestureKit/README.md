@@ -12,8 +12,9 @@
 - **`PinchFullScreenGesture`**：把 magnify 事件按阶段累计（默认阈值 0.20），张开进入窗口标准全屏、
   捏合退出全屏，一次手势只触发一次。
 - **`WindowFullScreenObserver`**：监听指定窗口进入/退出全屏。
-- **`GlobalTrackpadMonitor`**：全局监听发往其他应用的 `magnify` 事件（需要输入监控权限；只能观察、不能消费事件），
-  回调 `TrackpadMagnifyEvent`（含 `modifierFlags`，可用于要求按住 Control 等修饰键才触发）。
+- **`GlobalTrackpadMonitor`**：通过 `CGEventTap` 全局监听触控板 `magnify` 手势（`NSEvent` 全局监听收不到手势事件；
+  需要辅助功能权限），回调 `TrackpadMagnifyEvent`（含 `modifierFlags`，可用于要求按住 Control 等修饰键才触发）；
+  回调返回 `true` 时消费（吞掉）事件，前台应用不会再同时处理该手势。
 - **`FrontmostFullScreenController`**：切换最前台应用窗口全屏；优先通过辅助功能 API 设置窗口的 `AXFullScreen`
   （焦点窗口 → 主窗口 → 第一个窗口），失败时兜底向前台应用发送 ⌃⌘F。
 - **`GesturePermissions`**：检查/申请「辅助功能」「输入监控」权限，并跳转到对应系统设置页。
@@ -45,9 +46,12 @@ monitor.install()
 // 全局监听（菜单栏/后台工具，需要「输入监控」权限）：
 let globalMonitor = GlobalTrackpadMonitor()
 globalMonitor.onMagnify = { event in
-    guard event.modifierFlags.contains(.control) else { return }
-    // 全局监听不消费事件；按需累计 event.magnification 后触发：
-    _ = FrontmostFullScreenController().setFrontmostWindowFullScreen(true)
+    guard event.modifierFlags.contains(.control) else { return false }
+    // 返回 true 消费该手势（前台应用不再缩放）；按需累计 event.magnification 后触发：
+    Task { @MainActor in
+        _ = FrontmostFullScreenController().setFrontmostWindowFullScreen(true)
+    }
+    return true
 }
 globalMonitor.install()
 

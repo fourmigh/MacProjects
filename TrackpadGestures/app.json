@@ -6,9 +6,7 @@
   "buildVersion": "1",
   "minSystemVersion": "13.0",
   "entry": [".build/release/TrackpadGestures"],
-  "env": {
-    "TRACKPADGESTURES_RESOURCES": "{APP_RESOURCES}"
-  },
+  "bundleExecutable": true,
   "resources": ["Resources"],
   "infoPlist": {
     "CFBundleDevelopmentRegion": "zh-Hans",

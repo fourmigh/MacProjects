@@ -91,6 +91,7 @@ WebFilm 的 `scripts/setup.sh` 已经按这个约定实现。切换签名身份�
 | `setup` | 否 | 环境不齐时依次执行的脚本（相对项目目录），用 `/bin/bash` 运行；PATH 已补上 Homebrew 路径 |
 | `ready` | 否 | 判断环境是否齐全的相对路径列表；全部存在就跳过 `setup`，有缺失才运行 `setup` 并复查 |
 | `alwaysRunSetup` | 否 | 设为 `true` 时每次构建都先运行 `setup`（用于需要在构建时重新编译二进制的 Swift/Python 项目） |
+| `bundleExecutable` | 否 | 设为 `true` 时直接把 `entry` 的唯一可执行文件复制进 `Contents/MacOS/`（不生成启动脚本），适用于菜单栏应用等需要作为真正 `.app` 运行的应用；此时忽略 `env`，外层 App 优先用本地证书 `Caojun Local Code Signing` 签名以保持权限稳定 |
 
 构建和安装的流程：
 
