@@ -19,6 +19,11 @@
   （焦点窗口 → 主窗口 → 第一个窗口），失败时兜底向前台应用发送 ⌃⌘F。
 - **`FrontmostWindowController`**：最小化最前台应用窗口（`AXMinimized`，失败兜底 ⌘M）与关闭最前台应用窗口
   （点击窗口关闭按钮，失败兜底 ⌘W）。
+- **`WindowGestureEngine`**：无修饰键的窗口手势引擎，识别四个动作：双指张开进入全屏、捏合退出全屏、
+  双指下滑最小化、双指上滑关闭（默认阈值 0.20 / 120，0.6 秒防抖、一次手势只触发一次，支持消费事件与菜单开关）。
+  默认目标 `FrontmostAppWindowTarget` 操作最前台应用窗口；也可传入 `LocalWindowTarget` 直接操作宿主自己的 `NSWindow`，
+  不需要 Control 键或全局权限。宿主应用如需 Control 等修饰键或全局监听，在外层判断后转发事件即可
+  （`TrackpadGestures` 即采用此方式）。
 - **`GesturePermissions`**：检查/申请「辅助功能」「输入监控」权限，并跳转到对应系统设置页。
 - **SwiftUI 修饰符**：`view.pinchToToggleFullScreen(isEnabled: true)` 一行接入双指切换全屏。
 
@@ -65,6 +70,20 @@ if !status.allGranted {
     GesturePermissions.openAccessibilitySettings()
     GesturePermissions.openInputMonitoringSettings()
 }
+```
+
+### 窗口手势引擎（无需修饰键）
+
+```swift
+// 全局工具：默认操作最前台应用窗口，不需要按 Control
+let engine = WindowGestureEngine()
+engine.onAction = { action in print("triggered:", action) }
+engine.handleMagnify(event)   // 返回 true 表示消费事件
+engine.handleScroll(scrollEvent)
+
+// 普通窗口应用：直接操作自己的窗口（不需要全局监听/权限）
+let localEngine = WindowGestureEngine(target: LocalWindowTarget(window: window))
+localEngine.handleMagnify(localEvent)
 ```
 
 窗口全屏统一走系统标准窗口全屏 `NSWindow.toggleFullScreen(nil)`，不使用自定义全屏控制器；

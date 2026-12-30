@@ -5,6 +5,9 @@
 
 ## 当前手势
 
+四个手势的识别与执行都由共享库 [`GestureKit`](../GestureKit/README.md) 的 `WindowGestureEngine` 提供，且不需要修饰键；
+本应用只是在外面加上 **Control ⌃** 修饰键、全局事件监听和菜单开关：
+
 - **全屏切换**：按住 **Control ⌃** 双指张开 → 最前台应用窗口进入全屏；双指捏合 → 退出全屏。
 - **最小化窗口**：按住 **Control ⌃** 双指向下滑动 → 最小化最前台应用窗口。
 - **关闭窗口**：按住 **Control ⌃** 双指向上滑动 → 关闭最前台应用窗口。
@@ -70,9 +73,10 @@ open apps/TrackpadGestures.app
 
 ## 扩展新手势
 
-1. 在 `Sources/TrackpadGestures/AppState.swift` 的 `GestureFeature` 枚举里新增一个 `case`，
-   补充 `titleKey` / `titleFallback`、`hintKey` / `hintFallback`、`requiredModifiers`、`threshold`。
-2. 在 `AppState.trigger(_:spreading:)` 的 `switch` 里添加对应动作；需要新的全局事件类型或系统操作时，优先加到共享库 `GestureKit` 中复用。
+1. 先在共享库 `GestureKit` 的 `WindowGestureEngine` 里扩展手势识别与动作（以及 `WindowGestureTarget` 的执行逻辑），
+   保持“不检查修饰键”，这样其他应用也能复用。
+2. 在 `Sources/TrackpadGestures/AppState.swift` 的 `GestureFeature` 枚举里新增对应菜单项文案，并在
+   `isGestureActionEnabled(_:)` 里映射开关；全局事件转发仍在 `AppState.start()` 中统一加 Control 判断。
 3. 在 `Resources/zh-Hans.lproj/Localizable.strings` 和 `Resources/en.lproj/Localizable.strings` 添加对应文案，
    保持代码里的中文默认值与 `zh-Hans` 一致。
 4. 菜单栏会根据 `GestureFeature.allCases` 自动生成开关项，权限引导无需改动。

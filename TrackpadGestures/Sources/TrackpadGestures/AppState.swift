@@ -1,27 +1,15 @@
 import AppKit
 import GestureKit
 
-/// 可通过全局触控板手势触发的功能。
-/// 以后新增手势：在这里加一个 case，补充标题/提示文案 key、事件类型、触发修饰键、阈值与动作即可；
-/// 菜单栏会根据 `allCases` 自动生成开关项。
+/// 可通过全局触控板手势触发的功能（菜单开关与文案）。
+/// 手势识别与动作执行由 GestureKit 的 `WindowGestureEngine` 提供，
+/// 这里只负责菜单开关、Control 修饰键与全局事件转发。
 enum GestureFeature: String, CaseIterable, Identifiable {
     case fullScreenToggle
     case minimizeWindow
     case closeWindow
 
-    enum InputKind {
-        case magnify
-        case scroll
-    }
-
     var id: String { rawValue }
-
-    var inputKind: InputKind {
-        switch self {
-        case .fullScreenToggle: return .magnify
-        case .minimizeWindow, .closeWindow: return .scroll
-        }
-    }
 
     var titleKey: String {
         switch self {
@@ -55,28 +43,8 @@ enum GestureFeature: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 触发该功能需要按住的修饰键。
-    var requiredModifiers: NSEvent.ModifierFlags {
-        switch self {
-        case .fullScreenToggle, .minimizeWindow, .closeWindow: return .control
-        }
-    }
-
-    /// 累计阈值（magnify 为缩放量，scroll 为滚动位移）。
-    var threshold: CGFloat {
-        switch self {
-        case .fullScreenToggle: return 0.20
-        case .minimizeWindow, .closeWindow: return 120
-        }
-    }
-
     func title() -> String { L(titleKey, titleFallback) }
     func hint() -> String { L(hintKey, hintFallback) }
-
-    func matches(modifiers: NSEvent.ModifierFlags) -> Bool {
-        guard !requiredModifiers.isEmpty else { return true }
-        return modifiers.contains(requiredModifiers)
-    }
 }
 
 @MainActor
@@ -87,30 +55,13 @@ final class AppState: ObservableObject {
     @Published private(set) var permissions: GesturePermissionStatus
 
     private static let featureKeyPrefix = "trackpadGestures.feature."
-    private static let debounceInterval: TimeInterval = 0.6
 
     private let monitor = GlobalTrackpadMonitor()
-    private let fullScreenController = FrontmostFullScreenController()
-    private let windowController = FrontmostWindowController()
+    private let gestureEngine = WindowGestureEngine()
     private var menuBarController: MenuBarController?
     private var onboardingController: OnboardingWindowController?
     private var refreshTimer: Timer?
     private var started = false
-
-    // 捏合/张开手势状态
-    private var gestureFeature: GestureFeature?
-    private var accumulated: CGFloat = 0
-    private var gestureTriggered = false
-    private var resetWorkItem: DispatchWorkItem?
-    private var lastTriggerTime: TimeInterval = 0
-
-    // 双指滑动手势状态
-    private var scrollFeature: GestureFeature?
-    private var scrollPending = false
-    private var scrollAccumulated: CGFloat = 0
-    private var scrollTriggered = false
-    private var scrollResetWorkItem: DispatchWorkItem?
-    private var scrollLastTriggerTime: TimeInterval = 0
 
     private init() {
         let defaults = UserDefaults.standard
@@ -132,11 +83,24 @@ final class AppState: ObservableObject {
         started = true
         refreshPermissions()
         menuBarController = MenuBarController(state: self)
+        gestureEngine.isActionEnabled = { [weak self] action in
+            self?.isGestureActionEnabled(action) ?? false
+        }
         monitor.onMagnify = { [weak self] event in
-            self?.handleMagnify(event) ?? false
+            guard let self else { return false }
+            guard event.modifierFlags.contains(.control) else {
+                self.gestureEngine.reset()
+                return false
+            }
+            return self.gestureEngine.handleMagnify(event)
         }
         monitor.onScroll = { [weak self] event in
-            self?.handleScroll(event) ?? false
+            guard let self else { return false }
+            guard event.modifierFlags.contains(.control) else {
+                self.gestureEngine.reset()
+                return false
+            }
+            return self.gestureEngine.handleScroll(event)
         }
         monitor.install()
         let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -163,17 +127,19 @@ final class AppState: ObservableObject {
         enabledFeatures[feature.rawValue] = enabled
         UserDefaults.standard.set(enabled, forKey: Self.featureKeyPrefix + feature.rawValue)
         if !enabled {
-            if gestureFeature == feature {
-                resetGesture()
-            }
-            if scrollFeature == feature || (feature.inputKind == .scroll && !hasAnyEnabledScrollFeature) {
-                resetScrollGesture()
-            }
+            gestureEngine.reset()
         }
     }
 
-    private var hasAnyEnabledScrollFeature: Bool {
-        GestureFeature.allCases.contains { $0.inputKind == .scroll && isFeatureEnabled($0) }
+    private func isGestureActionEnabled(_ action: WindowGestureAction) -> Bool {
+        switch action {
+        case .enterFullScreen, .exitFullScreen:
+            return isFeatureEnabled(.fullScreenToggle)
+        case .minimizeWindow:
+            return isFeatureEnabled(.minimizeWindow)
+        case .closeWindow:
+            return isFeatureEnabled(.closeWindow)
+        }
     }
 
     // MARK: - 权限
@@ -213,174 +179,5 @@ final class AppState: ObservableObject {
 
     func closeOnboarding() {
         onboardingController?.close()
-    }
-
-    // MARK: - 全局手势处理
-
-    private func activeFeature(
-        for modifiers: NSEvent.ModifierFlags,
-        kind: GestureFeature.InputKind
-    ) -> GestureFeature? {
-        GestureFeature.allCases.first { feature in
-            feature.inputKind == kind && isFeatureEnabled(feature) && feature.matches(modifiers: modifiers)
-        }
-    }
-
-    /// 返回 true 表示吞掉该手势事件，避免前台应用（如浏览器）同时缩放。
-    private func handleMagnify(_ event: TrackpadMagnifyEvent) -> Bool {
-        guard let feature = activeFeature(for: event.modifierFlags, kind: .magnify) else {
-            resetGesture()
-            return false
-        }
-        if gestureFeature != feature {
-            cancelReset()
-            accumulated = 0
-            gestureTriggered = false
-            gestureFeature = feature
-        }
-        let phase = event.phase
-        if phase == .began {
-            cancelReset()
-            accumulated = 0
-            gestureTriggered = false
-        }
-        if phase == .ended || phase == .cancelled {
-            resetGesture()
-            return true
-        }
-        if !gestureTriggered {
-            accumulated += event.magnification
-            if abs(accumulated) >= feature.threshold {
-                gestureTriggered = true
-                let spreading = accumulated > 0
-                // 异步执行全屏操作，避免阻塞事件 tap 回调导致超时
-                Task { @MainActor [weak self] in
-                    self?.trigger(feature, spreading: spreading)
-                }
-            }
-        }
-        if phase.isEmpty {
-            cancelReset()
-            let item = DispatchWorkItem { [weak self] in
-                Task { @MainActor in self?.resetGesture() }
-            }
-            resetWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
-        }
-        return true
-    }
-
-    /// 返回 true 表示吞掉该滚动事件，避免前台应用同时滚动。
-    private func handleScroll(_ event: TrackpadScrollEvent) -> Bool {
-        guard event.hasPreciseScrollingDeltas,
-              event.modifierFlags.contains(.control),
-              hasAnyEnabledScrollFeature else {
-            resetScrollGesture()
-            return false
-        }
-        // 惯性滚动阶段也吞掉，避免窗口操作后前台应用继续滚动
-        if !event.momentumPhase.isEmpty {
-            return true
-        }
-        let phase = event.phase
-        if phase == .ended || phase == .cancelled {
-            let wasActive = scrollPending || scrollFeature != nil
-            resetScrollGesture()
-            return wasActive
-        }
-        if phase == .began || (!scrollPending && scrollFeature == nil) {
-            cancelScrollReset()
-            scrollAccumulated = 0
-            scrollTriggered = false
-            scrollFeature = nil
-            scrollPending = true
-        }
-        if scrollFeature == nil {
-            guard abs(event.deltaY) > 0.01 else {
-                return scrollPending
-            }
-            // 物理方向：手指向下（deltaY < 0）最小化，向上（deltaY > 0）关闭
-            let candidate: GestureFeature = event.deltaY < 0 ? .minimizeWindow : .closeWindow
-            guard isFeatureEnabled(candidate) else {
-                resetScrollGesture()
-                return false
-            }
-            scrollFeature = candidate
-            scrollAccumulated = 0
-            scrollTriggered = false
-        }
-        guard let feature = scrollFeature else { return scrollPending }
-        let deltaForFeature = feature == .minimizeWindow ? -event.deltaY : event.deltaY
-        if deltaForFeature > 0 && !scrollTriggered {
-            scrollAccumulated += deltaForFeature
-            if scrollAccumulated >= feature.threshold {
-                scrollTriggered = true
-                let featureToTrigger = feature
-                Task { @MainActor [weak self] in
-                    self?.triggerScroll(featureToTrigger)
-                }
-            }
-        }
-        if phase.isEmpty {
-            cancelScrollReset()
-            let item = DispatchWorkItem { [weak self] in
-                Task { @MainActor in self?.resetScrollGesture() }
-            }
-            scrollResetWorkItem = item
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: item)
-        }
-        return true
-    }
-
-    private func trigger(_ feature: GestureFeature, spreading: Bool) {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastTriggerTime >= Self.debounceInterval else { return }
-        lastTriggerTime = now
-        switch feature {
-        case .fullScreenToggle:
-            // 张开进入全屏，捏合退出全屏
-            fullScreenController.setFrontmostWindowFullScreen(spreading)
-        case .minimizeWindow, .closeWindow:
-            break
-        }
-    }
-
-    private func triggerScroll(_ feature: GestureFeature) {
-        let now = ProcessInfo.processInfo.systemUptime
-        guard now - scrollLastTriggerTime >= Self.debounceInterval else { return }
-        scrollLastTriggerTime = now
-        switch feature {
-        case .minimizeWindow:
-            windowController.minimizeFrontmostWindow()
-        case .closeWindow:
-            windowController.closeFrontmostWindow()
-        case .fullScreenToggle:
-            break
-        }
-    }
-
-    private func resetGesture() {
-        cancelReset()
-        accumulated = 0
-        gestureTriggered = false
-        gestureFeature = nil
-    }
-
-    private func cancelReset() {
-        resetWorkItem?.cancel()
-        resetWorkItem = nil
-    }
-
-    private func resetScrollGesture() {
-        cancelScrollReset()
-        scrollPending = false
-        scrollAccumulated = 0
-        scrollTriggered = false
-        scrollFeature = nil
-    }
-
-    private func cancelScrollReset() {
-        scrollResetWorkItem?.cancel()
-        scrollResetWorkItem = nil
     }
 }
