@@ -26,6 +26,8 @@ LayoutKit 负责界面缩放，GestureKit 提供通用触控板手势识别和�
   `setVideoUrl` / `fillVideoUrl` / `updatePage` / `setCurrentEpisode` / `remove` / `removeEpisode` /
   `setSeries` / `upsertSeriesEntry` / `replaceEpisodeSource` / `setEpisodeInvalid` / `clear`）。
   JSON 写入 `~/Library/Application Support/WebFilm/history.json`，结构与 Android `HistoryStore` 兼容，最多 100 条。
+- **隐藏历史**：`HistoryStore.visibleEntries()` 只返回未隐藏条目；`hide(key:)` / `hideAll()` / `unhide(key:)`
+  将隐藏状态单独存入 `history-hidden.json`，不删除观看进度、不参与同步；详情页仍可读取完整历史显示每集进度。
 - **设置**：`PlayerPreferences.shared`（`autoDownloadOnWifi`、`downloadOnMobileData`、
   `accentColor`、`titleAlpha`、`volume`、`brightness`、`gestureBrightnessEnabled`、`gestureVolumeEnabled`），
   保存在 UserDefaults；`Color(argb:)` 扩展。播放器音量和画面亮度（仅播放器内遮罩）会被记住。

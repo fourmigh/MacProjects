@@ -1,7 +1,7 @@
 import Foundation
 import KeychainKit
 
-/// 轻量设置存储：网站域名、广告拦截开关、底部栏目配置。
+/// 轻量设置存储：站点域名、底部栏目配置。
 /// TMDb API Key 这类敏感数据存系统 Keychain，不留在 UserDefaults 明文 plist 里。
 final class SettingsStore {
     private let defaults: UserDefaults
@@ -18,14 +18,6 @@ final class SettingsStore {
         set { defaults.set(newValue, forKey: Key.baseUrl) }
     }
 
-    var adBlockEnabled: Bool {
-        get {
-            if defaults.object(forKey: Key.adBlock) == nil { return true }
-            return defaults.bool(forKey: Key.adBlock)
-        }
-        set { defaults.set(newValue, forKey: Key.adBlock) }
-    }
-
     /// 局域网历史同步服务开关（NID 在 HistorySyncService，这里只做读取兼容）。
     var lanSyncEnabled: Bool {
         get { defaults.bool(forKey: Key.lanSyncEnabled) }
@@ -40,6 +32,17 @@ final class SettingsStore {
     var navCacheBase: String {
         get { defaults.string(forKey: Key.navBase) ?? "" }
         set { defaults.set(newValue, forKey: Key.navBase) }
+    }
+
+    /// 加载遮罩毛玻璃不透明度，0 完全透明，1 完全材质；默认 0.55。
+    var loadingGlassOpacity: Float {
+        get {
+            if defaults.object(forKey: Key.loadingGlassOpacity) == nil { return 0.55 }
+            return min(max(Float(defaults.double(forKey: Key.loadingGlassOpacity)), 0), 1)
+        }
+        set {
+            defaults.set(Double(min(max(newValue, 0), 1)), forKey: Key.loadingGlassOpacity)
+        }
     }
 
     /// 浮层背景透明度，0 ~ 1。
@@ -127,10 +130,10 @@ final class SettingsStore {
 
     enum Key {
         static let baseUrl = "webfilm.base_url"
-        static let adBlock = "webfilm.ad_block"
         static let navJson = "webfilm.nav_json"
         static let navBase = "webfilm.nav_base"
         static let navAlpha = "webfilm.nav_alpha"
+        static let loadingGlassOpacity = "webfilm.loading_glass_opacity"
         static let navOrder = "webfilm.nav_order"
         static let navSelected = "webfilm.nav_selected"
         static let navTouched = "webfilm.nav_touched"

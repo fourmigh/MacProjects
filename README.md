@@ -23,7 +23,7 @@
 | [`app-installer/`](app-installer/README.md) | 应用 | 根目录应用安装器：列出项目文件夹，比较代码与 App 版本，按状态显示“构建并安装”或“打开” | 可用 |
 | [`eye-mouse/`](eye-mouse/README.md) | 应用 | 用内置摄像头追踪眼球，让视线控制鼠标光标移动 | 可用（只移动光标） |
 | [`llm-compare/`](llm-compare/README.md) | 应用 | 本地 Ollama 与 OpenCode 云端模型并排对比：同时提问、流式/整段回复、耗时与速度数据 | 可用 |
-| [`WebFilm/`](WebFilm/README.md) | 应用 | 原生 macOS 影视浏览器：WKWebView 网页壳 + 动态栏目 + 观看历史 + AVPlayer 内置播放器 + HLS 下载 | 可用 |
+| [`WebFilm/`](WebFilm/README.md) | 应用 | 原生 macOS 影视客户端：后台解析站点数据 + 原生栏目/搜索/详情 + 观看历史 + AVPlayer 内置播放器 + HLS 下载 | 可用 |
 | [`PlayerKit/`](PlayerKit/README.md) | 共享库 | Swift Package：观看历史、默认播放器设置、AVPlayer 播放窗口、HLS 下载与本地播放服务 | 共享库 |
 | [`KeychainKit/`](KeychainKit/README.md) | 共享库 | Swift Package：系统 Keychain 读写与 UserDefaults 明文迁移，供各应用复用 | 共享库 |
 | [`LayoutKit/`](LayoutKit/README.md) | 共享库 | Swift Package：按窗口尺寸与黄金比例统一缩放控件、字体、间距；播放器使用较缓的缩放比例 | 共享库 |

@@ -1,10 +1,9 @@
 import AppKit
 import Combine
-import WebKit
 import PlayerKit
 import MovieDb
 
-/// 应用核心：持有 WebView、栏目、历史、播放器/下载联动等全部业务状态。
+/// 应用核心：原生站点浏览、栏目、历史、播放器/下载联动等全部业务状态。
 @MainActor
 final class BrowserController: NSObject, ObservableObject {
     static let shared = BrowserController()
@@ -14,46 +13,55 @@ final class BrowserController: NSObject, ObservableObject {
     let playerPreferences = PlayerPreferences.shared
     let network = NetworkMonitor()
 
-    private(set) var webView: WKWebView!
-
     @Published var history: [HistoryEntry] = []
     @Published var navItems: [NavItem] = []
     @Published var navReady = false
     @Published var overlayAlpha: Float = 0.82
+    @Published var loadingGlassOpacity: Float = 0.55
     @Published var navOrder: [String] = []
     @Published var navSelected: Set<String> = []
     @Published var navSelectionTouched = false
     @Published var pageTitle = ""
-    @Published var progress = 0
+    @Published var isOffline = false
+
+    // 原生浏览状态
+    @Published var route: SiteRoute = .home
+    @Published var cards: [SiteVideoCard] = []
+    @Published var cardsLoading = false
+    @Published var cardsError: String?
+    @Published var nextPagePath: String?
+    @Published var cardsLoadingMore = false
+    @Published var detail: SiteDetail?
+    @Published var detailLoading = false
+    @Published var detailError: String?
     @Published var isPlayingPage = false
     @Published var lines: [VideoLine] = []
     @Published var canGoBack = false
-    @Published var isOffline = false
+    /// 当前详情页对应的完整历史记录（包括已隐藏条目），用于在选集上显示观看进度。
+    @Published var detailWatch: HistoryEntry?
+    /// 保留当前页面并在上方显示毛玻璃加载层，等新数据准备好后再切换。
+    @Published var isPageLoading = false
 
     // 主界面 UI 状态
     @Published var selectedPath = "/index.html"
     @Published var showMine = false
     @Published var searchResult = false
     @Published var showSearchDialog = false
-    @Published var showLines = false
     @Published var toastMessage: String?
     @Published var searchHomeKeyword = ""
     @Published var searchDialogKeyword = ""
 
     let maxNavTabs = 8
 
-    private var allowedRoots: Set<String> = ["1cbh.cc"]
-    private var autoPlayUrl: String?
     private var lastAutoDownloadAt: Int64 = 0
     private var identifiedSeries: Set<String> = []
-    private var observations: [NSKeyValueObservation] = []
     private var networkCancellable: AnyCancellable?
-    private var hasLoadedAnyPage = false
     private var didEnterOfflineMode = false
     private var toastWorkItem: DispatchWorkItem?
     private var navTimeoutWorkItem: DispatchWorkItem?
-    private var lastHistoryClearPending = false
-    private var contentBottomInsetDp: CGFloat = 0
+    private var backStack: [SiteRoute] = []
+    private var loadTask: Task<Void, Never>?
+    private var loadToken = UUID()
 
     private override init() {
         let settings = SettingsStore()
@@ -62,9 +70,9 @@ final class BrowserController: NSObject, ObservableObject {
         self.overlayAlpha = settings.overlayAlpha
         super.init()
 
-        allowedRoots.insert(SettingsStore.rootDomain(settings.baseUrl))
-        history = historyStore.load()
+        history = historyStore.visibleEntries()
         overlayAlpha = settings.overlayAlpha
+        loadingGlassOpacity = settings.loadingGlassOpacity
         navItems = loadNav()
         navReady = settings.navCacheBase == settings.baseUrl &&
             !settings.navCacheJson.isEmpty &&
@@ -97,195 +105,274 @@ final class BrowserController: NSObject, ObservableObject {
             .sink { [weak self] updated, connected in
                 guard let self else { return }
                 self.isOffline = updated && !connected
-                if self.isOffline && !self.hasLoadedAnyPage {
-                    self.webView?.stopLoading()
+                if self.isOffline && self.cards.isEmpty && self.detail == nil {
                     self.enterOfflineMode()
                 }
             }
 
-        webView = createWebView()
-        applyAdBlockRules()
         if navReady {
             normalizeNavConfig()
             selectedPath = orderedNavItems().first { navSelected.contains($0.path) }?.path ?? "/index.html"
         }
-        if !navReady {
-            scheduleNavTimeout()
-        }
-
-        let startPath = orderedNavItems().first { navSelected.contains($0.path) }?.path
-        if let startPath {
-            selectedPath = startPath
-            loadTab(startPath)
-        } else if navItems.count < 3 {
-            loadTab("/index.html")
+        scheduleNavTimeout()
+        if let start = orderedNavItems().first(where: { navSelected.contains($0.path) }) {
+            selectedPath = start.path
+            loadCategory(path: start.path, title: start.label, push: false)
         } else {
-            selectedPath = "/index.html"
-            webView.loadHTMLString("<html><body style=\"background:#0e0e12\"></body></html>", baseURL: nil)
+            route = .home
         }
-
+        Task { [weak self] in await self?.refreshNavFromSite() }
         HistorySyncService.shared.attach(controller: self)
     }
 
-    // MARK: - WebView 装配
+    // MARK: - 原生路由与加载
 
-    private func createWebView() -> WKWebView {
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
-        config.mediaTypesRequiringUserActionForPlayback = []
-        config.preferences.javaScriptCanOpenWindowsAutomatically = false
-        config.userContentController.add(self, name: "webfilm")
-
-        let wv = WKWebView(frame: .zero, configuration: config)
-        wv.customUserAgent = VideoDownloadManager.userAgent
-        wv.navigationDelegate = self
-        wv.uiDelegate = self
-        wv.allowsBackForwardNavigationGestures = true
-        wv.underPageBackgroundColor = NSColor(red: 0.055, green: 0.055, blue: 0.07, alpha: 1)
-        wv.setValue(false, forKey: "drawsBackground")
-
-        observations.append(wv.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
-            let value = Int((view.estimatedProgress * 100).rounded())
-            Task { @MainActor in
-                guard let self else { return }
-                self.progress = value
-                if value >= 100 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                        self?.extractNav()
-                    }
-                }
-            }
-        })
-        observations.append(wv.observe(\.title, options: [.new]) { [weak self] view, _ in
-            let title = view.title ?? ""
-            Task { @MainActor in
-                self?.pageTitle = self?.cleanTitle(title) ?? ""
-            }
-        })
-        observations.append(wv.observe(\.url, options: [.new]) { [weak self] view, _ in
-            let back = view.canGoBack
-            Task { @MainActor in
-                self?.canGoBack = back
-            }
-        })
-        observations.append(wv.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
-            let back = view.canGoBack
-            Task { @MainActor in
-                self?.canGoBack = back
-            }
-        })
-        return wv
-    }
-
-    /// 每次加载前刷新文档开始脚本（页面进入后台时暂停网页播放器）。
-    func refreshUserScripts() {
-        guard let webView else { return }
-        let ucc = webView.configuration.userContentController
-        ucc.removeAllUserScripts()
-        ucc.addUserScript(WKUserScript(
-            source: PageInjector.pauseWhenHiddenJs,
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: false
-        ))
-    }
-
-    private func applyAdBlockRules(completion: (() -> Void)? = nil) {
-        guard let webView else {
-            completion?()
-            return
+    private func refreshNavFromSite() async {
+        let items = await SiteClient.navItems(baseUrl: settings.baseUrl)
+        guard !items.isEmpty else { return }
+        navReady = true
+        navTimeoutWorkItem?.cancel()
+        let serialized = navToJson(items)
+        if serialized != settings.navCacheJson || settings.navCacheBase != settings.baseUrl {
+            settings.saveNav(baseUrl: settings.baseUrl, json: serialized)
         }
-        let ucc = webView.configuration.userContentController
-        ucc.removeAllContentRuleLists()
-        guard settings.adBlockEnabled else {
-            completion?()
-            return
+        if items != navItems {
+            navItems = items
         }
-        let rules = #"[{"trigger":{"url-filter":"ads\\.min\\.css"},"action":{"type":"block"}}]"#
-        WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "WebFilmAds",
-            encodedContentRuleList: rules
-        ) { list, _ in
-            DispatchQueue.main.async {
-                if let list {
-                    ucc.add(list)
-                }
-                completion?()
-            }
+        normalizeNavConfig()
+        if route == .home, let start = orderedNavItems().first(where: { navSelected.contains($0.path) }) {
+            selectedPath = start.path
+            loadCategory(path: start.path, title: start.label, push: false)
         }
     }
-
-    func setAdBlock(_ enabled: Bool) {
-        settings.adBlockEnabled = enabled
-        applyAdBlockRules { [weak self] in
-            guard let self else { return }
-            self.reload()
-            self.toast(enabled ? L("toast.adBlockOn", "已开启广告拦截") : L("toast.adBlockOff", "已关闭广告拦截"))
-        }
-    }
-
-    // MARK: - 页面加载
 
     func tabUrl(_ path: String) -> String {
         settings.baseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + path
     }
 
-    private func loadURL(_ string: String) {
-        guard let url = URL(string: string) else { return }
-        refreshUserScripts()
-        var request = URLRequest(url: url)
-        request.cachePolicy = .returnCacheDataElseLoad
-        webView.load(request)
+    func showSearchHome() {
+        showMine = false
+        searchResult = false
+        backStack.removeAll()
+        loadTask?.cancel()
+        isPageLoading = false
+        cards = []
+        cardsError = nil
+        cardsLoading = false
+        nextPagePath = nil
+        cardsLoadingMore = false
+        detail = nil
+        detailWatch = nil
+        detailError = nil
+        detailLoading = false
+        lines = []
+        isPlayingPage = false
+        pageTitle = ""
+        route = .home
+        updateBackState()
     }
 
-    func loadTab(_ path: String) {
-        lastHistoryClearPending = true
-        loadURL(tabUrl(path))
-    }
-
-    func load(url: String) {
-        allowedRoots.insert(SettingsStore.rootDomain(url))
-        loadURL(url)
-    }
-
-    func reload() {
-        guard let url = webView.url else { return }
-        refreshUserScripts()
-        var request = URLRequest(url: url)
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        webView.load(request)
-    }
-
-    func goBack() -> Bool {
-        guard webView.canGoBack else { return false }
-        webView.goBack()
-        return true
-    }
-
-    func handleBack() {
-        if bottomNavItems().isEmpty && searchResult,
-           let url = webView.url?.absoluteString, url.contains("/search/") {
-            searchResult = false
-            return
+    func loadCategory(path: String, title: String, push: Bool = true) {
+        showMine = false
+        searchResult = false
+        loadCards(
+            target: .category(path: path, title: title),
+            title: title,
+            push: push,
+            selectedPath: path
+        ) { [settings] in
+            await SiteClient.categoryPage(baseUrl: settings.baseUrl, path: path)
         }
-        if !goBack() && bottomNavItems().isEmpty && searchResult {
-            searchResult = false
+    }
+
+    private func loadCards(
+        target: SiteRoute,
+        title: String,
+        push: Bool,
+        selectedPath: String? = nil,
+        fetch: @escaping () async -> (cards: [SiteVideoCard], nextPath: String?)
+    ) {
+        loadTask?.cancel()
+        let token = UUID()
+        loadToken = token
+        isPageLoading = true
+        cardsLoading = false
+        cardsLoadingMore = false
+        loadTask = Task { [weak self] in
+            let result = await fetch()
+            guard let self, !Task.isCancelled, self.loadToken == token else { return }
+            if push && self.route != target {
+                self.backStack.append(self.route)
+            }
+            self.route = target
+            self.pageTitle = title
+            if let selectedPath { self.selectedPath = selectedPath }
+            self.detailWatch = nil
+            self.detail = nil
+            self.detailError = nil
+            self.detailLoading = false
+            self.isPlayingPage = false
+            self.lines = []
+            self.nextPagePath = result.nextPath
+            if result.cards.isEmpty {
+                self.cards = []
+                self.cardsError = L("site.empty", "没有找到内容，请稍后重试")
+            } else {
+                self.cards = result.cards
+                self.cardsError = nil
+            }
+            self.cardsLoading = false
+            self.isPageLoading = false
+            self.updateBackState()
+            // 首屏完成后后台预取下一页
+            if result.nextPath != nil {
+                self.prefetchNextPage()
+            }
+        }
+    }
+
+    /// 自动预加载下一页（提前取数据并追加，不显示“加载更多”按钮）。
+    func prefetchNextPage() {
+        guard let path = nextPagePath, !cardsLoadingMore, !cardsLoading else { return }
+        cardsLoadingMore = true
+        let token = loadToken
+        Task { [weak self] in
+            guard let self else { return }
+            let page = await SiteClient.categoryPage(baseUrl: self.settings.baseUrl, path: path)
+            guard !Task.isCancelled, self.loadToken == token else { return }
+            self.cardsLoadingMore = false
+            self.nextPagePath = page.nextPath
+            var seen = Set(self.cards.map { $0.id })
+            for card in page.cards where seen.insert(card.id).inserted {
+                self.cards.append(card)
+            }
         }
     }
 
     func search(keyword: String) {
+        startSearch(keyword: keyword, push: true)
+    }
+
+    private func startSearch(keyword: String, push: Bool) {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        var comps = URLComponents(string: tabUrl("/search/index.html"))
-        comps?.queryItems = [URLQueryItem(name: "keyword", value: trimmed)]
-        guard let url = comps?.url?.absoluteString else { return }
-        searchResult = true
         showMine = false
-        load(url: url)
+        searchHomeKeyword = trimmed
+        loadCards(
+            target: .search(keyword: trimmed),
+            title: LF("search.resultTitle", "搜索：%1$@", trimmed),
+            push: push
+        ) { [settings] in
+            let cards = await SiteClient.search(baseUrl: settings.baseUrl, keyword: trimmed)
+            return (cards, nil)
+        }
+    }
+
+    func reload() {
+        switch route {
+        case .category(let path, let title):
+            loadCategory(path: path, title: title, push: false)
+        case .search(let keyword):
+            search(keyword: keyword)
+        case .detail(let card):
+            loadDetail(card: card, push: false)
+        case .home:
+            Task { [weak self] in await self?.refreshNavFromSite() }
+        }
+    }
+
+    func goBack() -> Bool {
+        guard let previous = backStack.popLast() else { return false }
+        switch previous {
+        case .home:
+            showSearchHome()
+        case .category(let path, let title):
+            loadCategory(path: path, title: title, push: false)
+        case .search(let keyword):
+            startSearch(keyword: keyword, push: false)
+        case .detail(let card):
+            loadDetail(card: card, push: false)
+        }
+        return true
+    }
+
+    func handleBack() {
+        if isPageLoading {
+            loadTask?.cancel()
+            loadTask = nil
+            isPageLoading = false
+            cardsLoadingMore = false
+            return
+        }
+        if showMine {
+            showMine = false
+            return
+        }
+        _ = goBack()
+    }
+
+    private func updateBackState() {
+        canGoBack = !backStack.isEmpty
+    }
+
+    func openDetail(_ card: SiteVideoCard) {
+        showMine = false
+        searchResult = false
+        loadDetail(card: card, push: true)
+    }
+
+    func openDetailFromURL(_ url: String, title: String = "") {
+        guard let videoId = url.firstMatch("/p/(\\d+)")?[1] else { return }
+        let sid = url.firstMatch("/p/\\d+/(\\d+)")?[1] ?? "0"
+        let card = SiteVideoCard(
+            videoId: videoId,
+            sid: sid,
+            title: title.isEmpty ? pageTitle : title,
+            posterUrl: nil,
+            quality: "",
+            baseUrl: settings.baseUrl
+        )
+        openDetail(card)
+    }
+
+    private func loadDetail(card: SiteVideoCard, push: Bool) {
+        loadTask?.cancel()
+        let token = UUID()
+        loadToken = token
+        isPageLoading = true
+        detailLoading = false
+        detailError = nil
+        loadTask = Task { [weak self] in
+            let parsed = await SiteClient.detail(card: card, baseUrl: self?.settings.baseUrl ?? SettingsStore.defaultBaseUrl)
+            guard let self, !Task.isCancelled, self.loadToken == token else { return }
+            let target = SiteRoute.detail(card: card)
+            if push && self.route != target {
+                self.backStack.append(self.route)
+            }
+            self.route = target
+            self.pageTitle = card.title
+            self.isPlayingPage = true
+            self.detailLoading = false
+            self.isPageLoading = false
+            guard let parsed else {
+                self.detail = nil
+                self.detailWatch = nil
+                self.detailError = L("site.detailFailed", "详情加载失败，请稍后重试")
+                self.lines = []
+                self.updateBackState()
+                return
+            }
+            self.detail = parsed
+            self.pageTitle = parsed.title
+            self.lines = parsed.lines
+            self.detailError = nil
+            self.refreshDetailWatch()
+            self.updateBackState()
+        }
     }
 
     func changeBaseUrl(_ baseUrl: String) {
         settings.baseUrl = baseUrl
-        allowedRoots.insert(SettingsStore.rootDomain(baseUrl))
         settings.clearNav()
         navTimeoutWorkItem?.cancel()
         navItems = fallbackNav()
@@ -295,70 +382,16 @@ final class BrowserController: NSObject, ObservableObject {
         settings.navSelectionTouched = false
         navReady = false
         selectedPath = "/index.html"
-        searchResult = false
+        showSearchHome()
         scheduleNavTimeout()
-        loadTab("/index.html")
-    }
-
-    func clearWebCache() {
-        let dataTypes = WKWebsiteDataStore.allWebsiteDataTypes()
-        WKWebsiteDataStore.default().removeData(ofTypes: dataTypes, modifiedSince: .distantPast) { [weak self] in
-            URLCache.shared.removeAllCachedResponses()
-            DispatchQueue.main.async {
-                self?.toast(L("toast.webCacheCleared", "网页缓存已清除"))
-            }
-        }
-    }
-
-    func webCacheSize() -> Int64 {
-        var total: Int64 = Int64(URLCache.shared.currentDiskUsage)
-        let fm = FileManager.default
-        let bundleId = Bundle.main.bundleIdentifier ?? "com.caojun.webfilm"
-        let home = fm.homeDirectoryForCurrentUser
-        let dirs = [
-            home.appendingPathComponent("Library/WebKit/\(bundleId)", isDirectory: true),
-            home.appendingPathComponent("Library/Caches/\(bundleId)", isDirectory: true),
-        ]
-        for dir in dirs {
-            total += Self.directorySize(dir)
-        }
-        return total
-    }
-
-    static func directorySize(_ url: URL) -> Int64 {
-        guard let enumerator = FileManager.default.enumerator(
-            at: url,
-            includingPropertiesForKeys: [.fileSizeKey],
-            options: [.skipsHiddenFiles]
-        ) else { return 0 }
-        var total: Int64 = 0
-        for case let file as URL in enumerator {
-            if let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize {
-                total += Int64(size)
-            }
-        }
-        return total
-    }
-
-    func setContentBottomInset(_ dp: CGFloat) {
-        if abs(contentBottomInsetDp - dp) < 0.5 { return }
-        contentBottomInsetDp = dp
-        applyContentBottomInset()
-    }
-
-    private func applyContentBottomInset() {
-        evaluate(PageInjector.contentBottomInsetScript(dp: Float(contentBottomInsetDp)))
+        Task { [weak self] in await self?.refreshNavFromSite() }
     }
 
     func selectTab(path: String) {
         showMine = false
-        selectedPath = path
-        let target = tabUrl(path)
-        let current = webView.url?.absoluteString ?? ""
-        if current.hasPrefix(target) {
-            evaluate("window.scrollTo(0, 0);")
-        } else {
-            loadTab(path)
+        if let item = orderedNavItems().first(where: { $0.path == path }) {
+            backStack.removeAll()
+            loadCategory(path: path, title: item.label, push: false)
         }
     }
 
@@ -367,12 +400,8 @@ final class BrowserController: NSObject, ObservableObject {
         if let first = bottomNavItems().first {
             selectTab(path: first.path)
         } else {
-            searchResult = false
+            showSearchHome()
         }
-    }
-
-    func scrollToTop() {
-        evaluate("window.scrollTo(0, 0);")
     }
 
     func toast(_ message: String) {
@@ -425,38 +454,6 @@ final class BrowserController: NSObject, ObservableObject {
         isLocallyCompleted(effectiveVideoUrl(entry))
     }
 
-    // MARK: - JS 执行与提取
-
-    private func evaluate(_ js: String) {
-        webView?.evaluateJavaScript(js, completionHandler: nil)
-    }
-
-    private func pauseWebVideos() {
-        evaluate(PageInjector.pauseVideosJs)
-    }
-
-    private func extractFromPage(expectedUrl: String) {
-        guard let current = webView.url?.absoluteString else { return }
-        if current != expectedUrl || !current.contains("/p/") { return }
-        evaluate(PageInjector.extractLinesJs)
-        evaluate(PageInjector.extractMetaJs)
-    }
-
-    private func extractNav() {
-        guard let current = webView.url?.absoluteString else { return }
-        if current.contains("/p/") { return }
-        guard let host = URL(string: current)?.host?.lowercased() else { return }
-        if !isAllowedHost(host) { return }
-        evaluate(PageInjector.extractNavJs)
-    }
-
-    private func isAllowedHost(_ host: String) -> Bool {
-        let h = host.lowercased()
-        return allowedRoots.contains { root in
-            !root.isEmpty && (h == root || h.hasSuffix(".\(root)"))
-        }
-    }
-
     // MARK: - 导航/栏目配置
 
     private func scheduleNavTimeout() {
@@ -467,6 +464,11 @@ final class BrowserController: NSObject, ObservableObject {
                 if self.navItems.isEmpty { self.navItems = self.fallbackNav() }
                 self.navReady = true
                 self.normalizeNavConfig()
+                if case .home = self.route,
+                   let start = self.orderedNavItems().first(where: { self.navSelected.contains($0.path) }) {
+                    self.selectedPath = start.path
+                    self.loadCategory(path: start.path, title: start.label, push: false)
+                }
             }
         }
         navTimeoutWorkItem = item
@@ -488,7 +490,7 @@ final class BrowserController: NSObject, ObservableObject {
 
     private func applyNav(_ json: String) {
         let items = parseNav(json)
-        if items.count < 3 { return }
+        if items.isEmpty { return }
         navReady = true
         navTimeoutWorkItem?.cancel()
         let serialized = navToJson(items)
@@ -577,7 +579,7 @@ final class BrowserController: NSObject, ObservableObject {
             let first = items[0]
             selectedPath = first.path
             if navReady {
-                loadTab(first.path)
+                loadCategory(path: first.path, title: first.label, push: false)
             }
         }
     }
@@ -618,129 +620,6 @@ final class BrowserController: NSObject, ObservableObject {
         if label.contains("资讯") || label.contains("新闻") { return "news" }
         if label.contains("专题") { return "star" }
         return "default"
-    }
-
-    // MARK: - JS 消息处理
-
-    private func handleMessage(_ body: [String: Any]) {
-        guard let type = body["type"] as? String else { return }
-        switch type {
-        case "playClick":
-            let href = body["href"] as? String ?? ""
-            let videoUrl = body["videoUrl"] as? String ?? ""
-            let episodeName = body["episodeName"] as? String ?? ""
-            handlePlayClick(href: href, videoUrl: videoUrl, episodeName: episodeName)
-        case "lines":
-            let json = body["json"] as? String ?? "[]"
-            handleLines(json: json)
-        case "meta", "pageMeta":
-            let data: [String: Any]
-            if let json = body["json"] as? String,
-               let raw = json.data(using: .utf8),
-               let parsed = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] {
-                data = parsed
-            } else {
-                data = body
-            }
-            guard let url = webView.url?.absoluteString, url.contains("/p/") else { return }
-            recordHistory(
-                url: url,
-                rawTitle: data["title"] as? String ?? "",
-                episode: data["episode"] as? String ?? ""
-            )
-        case "progress":
-            let position = (body["positionMs"] as? NSNumber)?.int64Value ?? 0
-            let duration = (body["durationMs"] as? NSNumber)?.int64Value ?? 0
-            let episode = body["episode"] as? String ?? ""
-            handleProgress(positionMs: position, durationMs: duration, episodeName: episode)
-        case "nav":
-            let json = body["json"] as? String ?? "[]"
-            guard let url = webView.url?.absoluteString, !url.contains("/p/") else { return }
-            applyNav(json)
-        default:
-            break
-        }
-    }
-
-    private func handlePlayClick(href: String, videoUrl: String, episodeName: String) {
-        guard let target = absoluteUrl(href) else { return }
-        if !videoUrl.isEmpty {
-            let line = VideoLine(
-                name: episodeName.isEmpty ? L("lines.default", "默认线路") : episodeName,
-                url: videoUrl
-            )
-            openWithMedia3At(line, pageUrl: target)
-        } else {
-            autoPlayUrl = target
-            load(url: target)
-        }
-    }
-
-    private func handleLines(json: String) {
-        guard isPlayingPage else { return }
-        lines = parseLines(json)
-        guard let url = webView.url?.absoluteString, url.contains("/p/") else {
-            autoPlayIfReady()
-            return
-        }
-        let (key, epKey) = historyTarget(url)
-        let entry = historyStore.load().first { $0.key == key }
-        let isSeriesEntry = (entry?.seriesId ?? 0) > 0 && key.hasPrefix("series:")
-        if isSeriesEntry {
-            historyStore.setVideoUrl(key: key, videoUrl: currentVideoUrl(), episodeKey: epKey)
-        } else {
-            historyStore.setVideoUrl(key: key, videoUrl: currentVideoUrl())
-            seedEpisodes(key: key, pageUrl: url, lines: lines)
-        }
-        refreshHistory()
-        autoPlayIfReady()
-    }
-
-    private func handleProgress(positionMs: Int64, durationMs: Int64, episodeName: String) {
-        guard let url = webView.url?.absoluteString, url.contains("/p/"), durationMs > 0 else { return }
-        let (key, epKey) = historyTarget(url)
-        historyStore.updateProgress(
-            key: key,
-            episodeKey: epKey,
-            episodeName: episodeName,
-            positionMs: positionMs,
-            durationMs: durationMs,
-            videoUrl: currentVideoUrl(),
-            url: url
-        )
-        refreshHistory()
-    }
-
-    private func autoPlayIfReady() {
-        guard let pending = autoPlayUrl else { return }
-        guard let current = webView.url?.absoluteString, current == pending else { return }
-        autoPlayUrl = nil
-        guard let line = lines.first(where: { $0.current }) ?? lines.first else { return }
-        openWithMedia3At(line, pageUrl: current)
-        autoDownloadOnWifi(force: true)
-    }
-
-    private func parseLines(_ json: String) -> [VideoLine] {
-        guard let data = json.data(using: .utf8),
-              let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            return []
-        }
-        var seen = Set<String>()
-        var result: [VideoLine] = []
-        for (index, item) in array.enumerated() {
-            guard let url = item["url"] as? String, url.hasPrefix("http") else { continue }
-            if seen.contains(url) { continue }
-            seen.insert(url)
-            let rawName = item["name"] as? String ?? ""
-            let name = rawName.isEmpty ? LF("lines.unnamed", "第 %1$d 集", index + 1) : rawName
-            result.append(VideoLine(
-                name: name,
-                url: url,
-                id: item["id"] as? String ?? "",
-                current: item["current"] as? Bool ?? false
-            ))
-        }
-        return result
     }
 
     private func seedEpisodes(key: String, pageUrl: String, lines: [VideoLine]) {
@@ -820,7 +699,53 @@ final class BrowserController: NSObject, ObservableObject {
     }
 
     private func refreshHistory() {
-        history = historyStore.load()
+        history = historyStore.visibleEntries()
+        refreshDetailWatch()
+    }
+
+    private func refreshDetailWatch() {
+        guard case .detail(let card) = route else {
+            detailWatch = nil
+            return
+        }
+        let key = historyTarget(card.pageUrl).0
+        detailWatch = historyStore.load().first { $0.key == key }
+    }
+
+    func detailProgress(for line: VideoLine) -> EpisodeProgress? {
+        guard let entry = detailWatch else { return nil }
+        if !line.id.isEmpty, let progress = entry.episodes[line.id] { return progress }
+        if !line.name.isEmpty,
+           let progress = entry.episodes.values.first(where: { $0.episodeName == line.name }) {
+            return progress
+        }
+        return nil
+    }
+
+    func detailIsLastWatched(_ line: VideoLine) -> Bool {
+        guard let entry = detailWatch else { return false }
+        if !line.id.isEmpty && entry.episodeKey == line.id { return true }
+        if let progress = detailProgress(for: line), progress.updatedAt > 0,
+           progress.episodeName == line.name,
+           entry.episodes[entry.episodeKey]?.episodeName == line.name {
+            return true
+        }
+        return false
+    }
+
+    func detailResumeLine(_ lines: [VideoLine]) -> VideoLine? {
+        guard !lines.isEmpty else { return nil }
+        if let entry = detailWatch, !entry.episodeKey.isEmpty {
+            if let line = lines.first(where: { $0.id == entry.episodeKey }) { return line }
+            if let name = entry.episodes[entry.episodeKey]?.episodeName,
+               let line = lines.first(where: { $0.name == name }) { return line }
+        }
+        return lines.first(where: { $0.current }) ?? lines.first
+    }
+
+    func detailHasProgress(_ line: VideoLine) -> Bool {
+        guard let progress = detailProgress(for: line) else { return false }
+        return progress.positionMs > 0 || progress.durationMs > 0
     }
 
     /// 局域网同步合并了 Android 端的历史后刷新列表；停留在「我的」页时提示一下来源。
@@ -920,7 +845,7 @@ final class BrowserController: NSObject, ObservableObject {
         let latest = historyStore.load().first { $0.key == entry.key } ?? entry
         autoDownloadOnWifi(force: true)
         if effectiveVideoUrl(latest).isEmpty {
-            if !latest.url.isEmpty { load(url: latest.url) }
+            if !latest.url.isEmpty { openDetailFromURL(latest.url, title: latest.title) }
             return
         }
         openHistoryWithMedia3(latest)
@@ -967,9 +892,8 @@ final class BrowserController: NSObject, ObservableObject {
                 episodes: episodeList(latest),
                 titleAlpha: settings.overlayAlpha
             )
-            pauseWebVideos()
         } else if !episode.url.isEmpty {
-            load(url: episode.url)
+            openDetailFromURL(episode.url, title: latest.title)
         }
     }
 
@@ -1012,7 +936,6 @@ final class BrowserController: NSObject, ObservableObject {
             episodes: episodeList(entry),
             titleAlpha: settings.overlayAlpha
         )
-        pauseWebVideos()
     }
 
     func copyHistoryUrl(_ entry: HistoryEntry) {
@@ -1024,12 +947,23 @@ final class BrowserController: NSObject, ObservableObject {
         toast(L("toast.linkCopied", "视频链接已复制"))
     }
 
-    func openWithMedia3(_ line: VideoLine) {
-        guard let url = webView.url?.absoluteString, url.contains("/p/") else {
-            toast(L("toast.needPlayPage", "请在播放页使用"))
+    private func episodePageUrl(videoId: String, sid: String, line: VideoLine) -> String {
+        let root = settings.baseUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let episodeId = line.id.isEmpty ? "0" : line.id
+        return "\(root)/p/\(videoId)/\(sid)/\(episodeId)"
+    }
+
+    func playLine(_ line: VideoLine) {
+        guard let detail else {
+            toast(L("toast.needPlayPage", "请先打开影片详情"))
             return
         }
-        openWithMedia3At(line, pageUrl: url)
+        let pageUrl = episodePageUrl(videoId: detail.videoId, sid: detail.sid, line: line)
+        openWithMedia3At(line, pageUrl: pageUrl)
+    }
+
+    func openWithMedia3(_ line: VideoLine) {
+        playLine(line)
     }
 
     private func openWithMedia3At(_ line: VideoLine, pageUrl: String) {
@@ -1050,6 +984,14 @@ final class BrowserController: NSObject, ObservableObject {
             episodeId: epKey,
             episodeName: displayName
         )
+        // 只有真正开始播放时才预填整部剧的选集，单纯浏览详情不写历史。
+        if let detail, historyTarget(detail.pageUrl).0 == key {
+            seedEpisodes(key: key, pageUrl: detail.pageUrl, lines: detail.lines)
+            refreshHistory()
+            if !isSeries {
+                identifySeries(key: key, title: detail.title)
+            }
+        }
         let latest = historyStore.load().first { $0.key == key }
         let saved = latest?.episodes[epKey]
         let startMs: Int64
@@ -1071,7 +1013,6 @@ final class BrowserController: NSObject, ObservableObject {
             episodes: playlistForHistoryKey(key),
             titleAlpha: settings.overlayAlpha
         )
-        pauseWebVideos()
         autoDownloadOnWifi(force: true)
     }
 
@@ -1083,6 +1024,7 @@ final class BrowserController: NSObject, ObservableObject {
         episodeName: String
     ) {
         let epKey = episodeId.isEmpty ? episodeKey(pageUrl) : episodeId
+        historyStore.unhide(key: key)
         let entry = historyStore.load().first { $0.key == key }
         let displayName: String
         if key.hasPrefix("series:") {
@@ -1115,18 +1057,38 @@ final class BrowserController: NSObject, ObservableObject {
         refreshHistory()
     }
 
-    func removeHistory(_ key: String) {
-        historyStore.remove(key: key)
-        refreshHistory()
-        if PlayerLastFrameStore.shared.snapshot?.historyKey == key {
-            PlayerLastFrameStore.shared.clear()
+    private func deleteLocalVideos(for entry: HistoryEntry) {
+        var urls = Set<String>()
+        if !entry.videoUrl.isEmpty { urls.insert(entry.videoUrl) }
+        for episode in entry.episodes.values {
+            if !episode.videoUrl.isEmpty { urls.insert(episode.videoUrl) }
+            for source in episode.sources where !source.videoUrl.isEmpty {
+                urls.insert(source.videoUrl)
+            }
+        }
+        for url in urls {
+            VideoDownloadManager.shared.remove(id: VideoDownloadManager.idFor(url))
         }
     }
 
-    func clearHistory() {
-        historyStore.clear()
+    /// 删除历史：删除本地视频文件并隐藏记录，保留观看进度供详情页继续展示。
+    func removeHistory(_ key: String) {
+        if let entry = historyStore.load().first(where: { $0.key == key }) {
+            deleteLocalVideos(for: entry)
+        }
+        historyStore.hide(key: key)
+        if PlayerLastFrameStore.shared.snapshot?.historyKey == key {
+            PlayerLastFrameStore.shared.clear()
+        }
         refreshHistory()
+    }
+
+    /// 清空历史：删除本地视频文件并隐藏全部记录，保留观看进度。
+    func clearHistory() {
+        VideoDownloadManager.shared.clearAll()
+        historyStore.hideAll()
         PlayerLastFrameStore.shared.clear()
+        refreshHistory()
     }
 
     /// 从搜索页背景点击续播：根据最后退出时的快照打开对应历史条目的当前集。
@@ -1287,7 +1249,7 @@ final class BrowserController: NSObject, ObservableObject {
         let now = nowMs()
         if !force && now - lastAutoDownloadAt < 5_000 { return }
         lastAutoDownloadAt = now
-        let entries = historyStore.load()
+        let entries = historyStore.visibleEntries()
         if entries.isEmpty { return }
         let manager = VideoDownloadManager.shared
         manager.setReferer(settings.baseUrl)
@@ -1428,213 +1390,6 @@ final class BrowserController: NSObject, ObservableObject {
     }
 }
 
-// MARK: - WKScriptMessageHandler
-
-extension BrowserController: WKScriptMessageHandler {
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "webfilm", let body = message.body as? [String: Any] else { return }
-        if Thread.isMainThread {
-            handleMessage(body)
-        } else {
-            DispatchQueue.main.async { [weak self] in
-                self?.handleMessage(body)
-            }
-        }
-    }
-}
-
-// MARK: - WKNavigationDelegate
-
-extension BrowserController: WKNavigationDelegate {
-    func webView(
-        _ webView: WKWebView,
-        decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
-    ) {
-        guard let url = navigationAction.request.url else {
-            decisionHandler(.cancel)
-            return
-        }
-        let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "about" {
-            decisionHandler(.allow)
-            return
-        }
-        if scheme != "http" && scheme != "https" {
-            decisionHandler(.cancel)
-            return
-        }
-        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? false
-        if isMainFrame {
-            let host = url.host?.lowercased() ?? ""
-            if !isAllowedHost(host) {
-                toast(L("toast.blockedExternal", "已拦截站外跳转"))
-                decisionHandler(.cancel)
-                return
-            }
-        }
-        decisionHandler(.allow)
-    }
-
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        progress = 0
-        let playing = webView.url?.absoluteString.contains("/p/") == true
-        isPlayingPage = playing
-        if !playing {
-            lines = []
-        }
-    }
-
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        let url = webView.url?.absoluteString ?? ""
-        if !url.isEmpty {
-            evaluate(PageInjector.injectCssJs)
-            evaluate(PageInjector.disableWebPlayerJs)
-        }
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard let url = webView.url?.absoluteString, !url.isEmpty else { return }
-        if url.hasPrefix("http://") || url.hasPrefix("https://") {
-            hasLoadedAnyPage = true
-            didEnterOfflineMode = false
-        }
-        evaluate(PageInjector.injectJs)
-        evaluate(PageInjector.disableWebPlayerJs)
-        evaluate(PageInjector.hookPlayJs)
-        applyContentBottomInset()
-
-        let playing = url.contains("/p/")
-        isPlayingPage = playing
-        if !playing {
-            lines = []
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                self?.extractNav()
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                self?.extractNav()
-            }
-        } else {
-            evaluate(PageInjector.trackProgressJs)
-            let (key, epKey) = historyTarget(url)
-            if let saved = historyStore.load().first(where: { $0.key == key })?.episodes[epKey] {
-                let nearEnd = saved.durationMs > 0 && saved.positionMs > saved.durationMs - 30_000
-                if !nearEnd && saved.positionMs > 10_000 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                        guard let self, let current = self.webView.url?.absoluteString else { return }
-                        let target = self.historyTarget(current)
-                        if target.0 == key && target.1 == epKey {
-                            self.evaluate(PageInjector.seekScript(positionMs: saved.positionMs))
-                        }
-                    }
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
-                self?.extractFromPage(expectedUrl: url)
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-                self?.extractFromPage(expectedUrl: url)
-            }
-        }
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        handleNavigationError(error)
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        didFailProvisionalNavigation navigation: WKNavigation!,
-        withError error: Error
-    ) {
-        handleNavigationError(error)
-    }
-
-    private func handleNavigationError(_ error: Error) {
-        let ns = error as NSError
-        if ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled { return }
-        let offlineCodes: Set<Int> = [
-            NSURLErrorNotConnectedToInternet,
-            NSURLErrorNetworkConnectionLost,
-            NSURLErrorCannotFindHost,
-            NSURLErrorDNSLookupFailed,
-            NSURLErrorTimedOut,
-            NSURLErrorCannotConnectToHost,
-        ]
-        let networkFailure = ns.domain == NSURLErrorDomain && offlineCodes.contains(ns.code)
-        if isOffline || (networkFailure && !hasLoadedAnyPage) {
-            if networkFailure && !hasLoadedAnyPage { isOffline = true }
-            enterOfflineMode()
-            return
-        }
-        toast(LF("toast.loadFailed", "页面加载失败：%1$@", error.localizedDescription))
-    }
-}
-
-// MARK: - WKUIDelegate
-
-extension BrowserController: WKUIDelegate {
-    func webView(
-        _ webView: WKWebView,
-        createWebViewWith configuration: WKWebViewConfiguration,
-        for navigationAction: WKNavigationAction,
-        windowFeatures: WKWindowFeatures
-    ) -> WKWebView? {
-        toast(L("toast.blockedPopup", "已拦截弹出窗口"))
-        return nil
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        runJavaScriptAlertPanelWithMessage message: String,
-        initiatedByFrame frame: WKFrameInfo,
-        completionHandler: @escaping () -> Void
-    ) {
-        completionHandler()
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        runJavaScriptConfirmPanelWithMessage message: String,
-        initiatedByFrame frame: WKFrameInfo,
-        completionHandler: @escaping (Bool) -> Void
-    ) {
-        completionHandler(true)
-    }
-
-    func webView(
-        _ webView: WKWebView,
-        runJavaScriptTextInputPanelWithPrompt prompt: String,
-        defaultText: String?,
-        initiatedByFrame frame: WKFrameInfo,
-        completionHandler: @escaping (String?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-}
-
-// MARK: - WKDownloadDelegate
-
-extension BrowserController: WKDownloadDelegate {
-    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        download.delegate = self
-    }
-
-    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        download.delegate = self
-    }
-
-    func download(
-        _ download: WKDownload,
-        decideDestinationUsing response: URLResponse,
-        suggestedFilename: String,
-        completionHandler: @escaping (URL?) -> Void
-    ) {
-        completionHandler(nil)
-        toast(L("toast.downloadBlocked", "已阻止下载文件"))
-    }
-}
-
 // MARK: - PlayerProgressListener
 
 extension BrowserController: @preconcurrency PlayerProgressListener {
@@ -1645,6 +1400,7 @@ extension BrowserController: @preconcurrency PlayerProgressListener {
         positionMs: Int64,
         durationMs: Int64
     ) {
+        historyStore.unhide(key: key)
         historyStore.updateProgress(
             key: key,
             episodeKey: episodeKey,

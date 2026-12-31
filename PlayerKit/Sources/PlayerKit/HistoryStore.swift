@@ -6,6 +6,8 @@ public final class HistoryStore {
     private let fileURL: URL
     /// 删除标记与清空时间单独存一个文件，history.json 的数组结构保持不变。
     private let syncFileURL: URL
+    /// 本地隐藏的历史 key（只隐藏列表，不删除进度，也不参与同步）。
+    private let hiddenFileURL: URL
     private let lock = NSLock()
     private static let maxEntries = 100
 
@@ -17,6 +19,7 @@ public final class HistoryStore {
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         self.fileURL = base.appendingPathComponent("history.json")
         self.syncFileURL = base.appendingPathComponent("history-sync.json")
+        self.hiddenFileURL = base.appendingPathComponent("history-hidden.json")
     }
 
     // MARK: - 读写
@@ -25,6 +28,59 @@ public final class HistoryStore {
         lock.lock()
         defer { lock.unlock() }
         return loadUnlocked()
+    }
+
+    /// 本地隐藏的历史 key（仅隐藏列表展示，保留全部观看进度）。
+    public func hiddenKeys() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        return loadHiddenUnlocked()
+    }
+
+    /// 只返回未隐藏的历史条目，供历史列表使用。
+    public func visibleEntries() -> [HistoryEntry] {
+        lock.lock()
+        defer { lock.unlock() }
+        let hidden = loadHiddenUnlocked()
+        return loadUnlocked().filter { !hidden.contains($0.key) }
+    }
+
+    public func hide(key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        var keys = loadHiddenUnlocked()
+        guard keys.insert(key).inserted else { return }
+        saveHiddenUnlocked(keys)
+    }
+
+    public func unhide(key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        var keys = loadHiddenUnlocked()
+        guard keys.remove(key) != nil else { return }
+        saveHiddenUnlocked(keys)
+    }
+
+    /// 隐藏当前全部历史条目（清空历史列表但保留进度）。
+    public func hideAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        var keys = loadHiddenUnlocked()
+        for entry in loadUnlocked() { keys.insert(entry.key) }
+        saveHiddenUnlocked(keys)
+    }
+
+    private func loadHiddenUnlocked() -> Set<String> {
+        guard let data = try? Data(contentsOf: hiddenFileURL),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [String] else {
+            return []
+        }
+        return Set(array)
+    }
+
+    private func saveHiddenUnlocked(_ keys: Set<String>) {
+        guard let data = try? JSONSerialization.data(withJSONObject: keys.sorted(), options: []) else { return }
+        try? data.write(to: hiddenFileURL, options: .atomic)
     }
 
     private func loadUnlocked() -> [HistoryEntry] {
@@ -427,6 +483,8 @@ public final class HistoryStore {
         lock.lock()
         defer { lock.unlock() }
         saveUnlocked(loadUnlocked().filter { $0.key != key })
+        var hidden = loadHiddenUnlocked()
+        if hidden.remove(key) != nil { saveHiddenUnlocked(hidden) }
         addTombstoneUnlocked(key)
     }
 
@@ -708,6 +766,7 @@ public final class HistoryStore {
         lock.lock()
         defer { lock.unlock() }
         try? FileManager.default.removeItem(at: fileURL)
+        try? FileManager.default.removeItem(at: hiddenFileURL)
         saveSyncMetaUnlocked(deleted: [:], clearedAt: nowMs())
     }
 

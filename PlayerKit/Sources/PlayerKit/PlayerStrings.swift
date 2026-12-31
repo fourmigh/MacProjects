@@ -70,9 +70,9 @@ public enum PlayerStrings {
     public static var historyTitle: String { t("history.title", "观看历史") }
     public static var historyEmpty: String { t("history.empty", "还没有观看记录") }
     public static var historyClear: String { t("history.clear", "清空历史") }
-    public static var historyClearConfirm: String { t("history.clear.confirm", "确定清空全部观看历史吗？") }
+    public static var historyClearConfirm: String { t("history.clear.confirm", "删除全部本地视频并隐藏观看历史？") }
     public static var historyDelete: String { t("history.delete", "删除") }
-    public static var historyDeleteConfirm: String { t("history.delete.confirm", "确定删除这条记录吗？") }
+    public static var historyDeleteConfirm: String { t("history.delete.confirm", "删除本地视频并隐藏这条记录？") }
     public static var historyDownload: String { t("history.download", "下载") }
     public static var historyPause: String { t("history.pause", "暂停下载") }
     public static var historyResume: String { t("history.resume", "继续下载") }

@@ -4,6 +4,7 @@
 /* Common */
 "app.displayName" = "WebFilm";
 "common.cancel" = "Cancel";
+"common.retry" = "Retry";
 "common.confirm" = "OK";
 
 /* Top bar and bottom navigation */
@@ -35,9 +36,9 @@
 "history.title" = "Watch History";
 "history.empty" = "No watch history yet";
 "history.clear" = "Clear History";
-"history.clear.confirm" = "Clear all watch history?";
+"history.clear.confirm" = "Delete all local videos and hide watch history?";
 "history.delete" = "Delete";
-"history.delete.confirm" = "Delete this entry?";
+"history.delete.confirm" = "Delete local video files and hide this entry?";
 "history.download" = "Download";
 "history.pause" = "Pause Download";
 "history.resume" = "Resume Download";
@@ -59,7 +60,7 @@
 "nav.panel.alphaDesc" = "Controls the background opacity of overlays such as the bottom navigation bar and player title bar; 0% is fully transparent, 100% is opaque.";
 "nav.panel.countNormal" = "Up to %1$d shown, %2$d selected. Check to show, use the arrows to reorder.";
 "nav.panel.countOver" = "Up to %1$d shown, %2$d selected; extra items will be hidden.";
-"nav.panel.empty" = "No sections loaded yet. Wait for the page to finish loading.";
+"nav.panel.empty" = "No sections loaded yet. Please try again later.";
 "nav.panel.moveUp" = "Move Up";
 "nav.panel.moveDown" = "Move Down";
 
@@ -69,7 +70,7 @@
 "settings.save" = "Save";
 "settings.domain.reset" = "Restore Default";
 "settings.player.title" = "Player";
-"settings.player.desc" = "Sources, episodes and play buttons on the page are handed directly to the built-in player.";
+"settings.player.desc" = "Sources and episodes are handed directly to the built-in player.";
 "settings.gesture.title" = "Player Gestures";
 "settings.gesture.desc" = "Two-finger vertical swipe on the trackpad while playing: left half adjusts picture brightness (in-player dimming only), right half adjusts player volume (remembered, system volume untouched).";
 "settings.gesture.brightness" = "Left half swipes to adjust brightness";
@@ -83,27 +84,20 @@
 "settings.autoDownload.desc" = "Automatically downloads the current and next episode of each title in history; for movie series, only the current and next movie in release order.";
 "settings.accent.title" = "Accent Color";
 "settings.accent.desc" = "Updates the app accent color, bottom navigation highlight, and player progress bar.";
-"settings.adBlock.title" = "Ad Blocking";
-"settings.adBlock.desc" = "Hides ad slots and ad styles without affecting the player";
 "settings.tmdb.title" = "TMDb API Key";
 "settings.tmdb.desc" = "Used for automatic movie series grouping, stored in the system Keychain.";
 "settings.tmdb.placeholder" = "32-character API key";
-"settings.webCache.title" = "Web Cache";
-"settings.webCache.desc" = "Pages and images are cached locally; use Reload in the top bar to fetch them again.";
-"settings.webCache.used" = "Used: %1$@";
 "settings.videoCache.title" = "Video Cache";
 "settings.videoCache.desc" = "Video cache shared by playback and downloads. It is not cleaned automatically; clear it manually when needed.";
 "settings.videoCache.used" = "Used: %1$@";
 "settings.cache.calculating" = "Calculating…";
 "settings.cache.none" = "No cache";
 "settings.clear.action" = "Clear";
-"settings.clearWeb.title" = "Clear Web Cache";
-"settings.clearWeb.message" = "Delete page and image cache? Pages will need to be downloaded again.";
 "settings.clearVideo.title" = "Clear Video Cache";
 "settings.clearVideo.message" = "Delete all video cache and download tasks?";
 "settings.about.title" = "About";
 "settings.about.version" = "WebFilm 1.0";
-"settings.about.desc" = "This app is only a web wrapper and does not modify video resources. Video cache from playback and downloads is stored locally and can be cleared above. Video content is provided by the site and copyright belongs to its rightful owners.";
+"settings.about.desc" = "The native interface reads public data from the site and does not modify video resources. Video cache from playback and downloads is stored locally and can be cleared above. Video content is provided by the site and copyright belongs to its rightful owners.";
 
 /* Accent names */
 "accent.blue" = "Blue";
@@ -115,11 +109,8 @@
 "accent.teal" = "Teal";
 
 /* Toasts */
-"toast.adBlockOn" = "Ad blocking enabled";
-"toast.adBlockOff" = "Ad blocking disabled";
 "toast.blockedExternal" = "Blocked external navigation";
 "toast.blockedPopup" = "Blocked pop-up window";
-"toast.downloadBlocked" = "Blocked file download";
 "toast.domainChanged" = "Domain changed";
 "toast.domainReset" = "Default domain restored";
 "toast.downloadAdded" = "Added to downloads";
@@ -136,7 +127,6 @@
 "toast.noVideoUrlShort" = "This entry has no video URL yet";
 "toast.saveFailed" = "Failed to save. Check Keychain permissions.";
 "toast.saved" = "Saved";
-"toast.webCacheCleared" = "Web cache cleared";
 
 /* PlayerKit player */
 "player.status.preparing" = "Preparing…";
@@ -180,3 +170,31 @@
 "settings.sync.deviceName" = "This Mac: %1$@ (shown on the phone)";
 "sync.last" = "Last sync: %1$@ · %2$@";
 "sync.toast.received" = "Synced with %1$@";
+
+/* 原生页面 */
+"site.loading" = "Loading…";
+"site.empty" = "No results. Please try again later.";
+"site.detailFailed" = "Failed to load details. Please try again later.";
+"search.resultTitle" = "Search: %1$@";
+"detail.episodes" = "Episodes / Sources";
+"detail.noLines" = "No playable source resolved yet. Please try again later.";
+"site.loadingMore" = "Loading more…";
+"detail.score" = "Score";
+"detail.type" = "Genre";
+"detail.region" = "Region";
+"detail.year" = "Year";
+"detail.updated" = "Updated";
+"detail.popularity" = "Popularity";
+"detail.actors" = "Cast";
+"detail.director" = "Director";
+"detail.summary" = "Synopsis";
+"detail.noSummary" = "No synopsis available";
+"detail.episodeCount" = "%1$d episodes";
+"detail.playEpisode" = "Play %1$@";
+"settings.loadingGlass.title" = "Loading Overlay Glass";
+"settings.loadingGlass.desc" = "Lower values make the loading overlay more transparent so the page behind stays visible. Drag to preview live below.";
+"settings.loadingGlass.value" = "%1$d%%";
+"detail.resumeEpisode" = "Resume %1$@";
+"detail.progressDetail" = "Watched %1$@ / %2$@";
+"detail.progressPosition" = "Watched %1$@";
+"detail.watched" = "Finished · %1$@";

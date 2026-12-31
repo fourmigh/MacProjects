@@ -4,6 +4,7 @@
 /* 通用 */
 "app.displayName" = "WebFilm";
 "common.cancel" = "取消";
+"common.retry" = "重试";
 "common.confirm" = "确定";
 
 /* 顶栏与底栏 */
@@ -35,9 +36,9 @@
 "history.title" = "观看历史";
 "history.empty" = "还没有观看记录";
 "history.clear" = "清空历史";
-"history.clear.confirm" = "确定清空全部观看历史吗？";
+"history.clear.confirm" = "删除全部本地视频并隐藏观看历史？";
 "history.delete" = "删除";
-"history.delete.confirm" = "确定删除这条记录吗？";
+"history.delete.confirm" = "删除本地视频并隐藏这条记录？";
 "history.download" = "下载";
 "history.pause" = "暂停下载";
 "history.resume" = "继续下载";
@@ -59,7 +60,7 @@
 "nav.panel.alphaDesc" = "控制底部导航栏、播放器标题栏等浮层的背景透明度；0% 完全透明，100% 不透明。";
 "nav.panel.countNormal" = "最多显示 %1$d 个，已选 %2$d 个。勾选控制显示，用上下箭头调整顺序。";
 "nav.panel.countOver" = "当前最多显示 %1$d 个，已选 %2$d 个，超出的不会显示。";
-"nav.panel.empty" = "还没有读取到栏目，请等待页面加载完成。";
+"nav.panel.empty" = "还没有读取到栏目，请稍后重试。";
 "nav.panel.moveUp" = "上移";
 "nav.panel.moveDown" = "下移";
 
@@ -69,7 +70,7 @@
 "settings.save" = "保存";
 "settings.domain.reset" = "恢复默认";
 "settings.player.title" = "播放器";
-"settings.player.desc" = "网页里的线路、集数和立即播放会直接交给内置播放器。";
+"settings.player.desc" = "影片的线路和集数会交给内置播放器播放。";
 "settings.gesture.title" = "播放器手势";
 "settings.gesture.desc" = "使用触控板在播放画面上双指上下滑动：左半边调画面亮度（仅播放器内遮罩），右半边调播放器音量（会记住，不改系统音量）。";
 "settings.gesture.brightness" = "左侧上下滑调亮度";
@@ -83,27 +84,20 @@
 "settings.autoDownload.desc" = "自动下载历史里每部剧的当前集和下一集；系列电影按上映顺序只下载当前部和下一部。";
 "settings.accent.title" = "主题颜色";
 "settings.accent.desc" = "App 主色、底部导航高亮和播放器进度条会同步变化。";
-"settings.adBlock.title" = "广告拦截";
-"settings.adBlock.desc" = "隐藏广告位与广告样式，不影响播放器";
 "settings.tmdb.title" = "TMDb API Key";
 "settings.tmdb.desc" = "用于系列电影自动整合，保存在系统钥匙串（Keychain）。";
 "settings.tmdb.placeholder" = "32 位 API Key";
-"settings.webCache.title" = "网页缓存";
-"settings.webCache.desc" = "页面和图片缓存在本地，点右上角刷新才会重新下载。";
-"settings.webCache.used" = "已用 %1$@";
 "settings.videoCache.title" = "视频缓存";
 "settings.videoCache.desc" = "播放和下载共用的视频缓存，不会自动清理，需要时手动清除。";
 "settings.videoCache.used" = "已用 %1$@";
 "settings.cache.calculating" = "正在计算…";
 "settings.cache.none" = "暂无缓存";
 "settings.clear.action" = "清除";
-"settings.clearWeb.title" = "清除网页缓存";
-"settings.clearWeb.message" = "删除页面和图片缓存？删除后需要重新下载。";
 "settings.clearVideo.title" = "清除视频缓存";
 "settings.clearVideo.message" = "删除所有视频缓存和下载任务？";
 "settings.about.title" = "关于";
 "settings.about.version" = "WebFilm 1.0";
-"settings.about.desc" = "只做网页封装，不修改影片资源。播放和下载产生的视频缓存仅保存在本机，可在上方手动清除；视频内容由站点提供，版权归其合法持有人所有。";
+"settings.about.desc" = "原生界面读取站点公开数据，不修改影片资源。播放和下载产生的视频缓存仅保存在本机，可在上方手动清除；视频内容由站点提供，版权归其合法持有人所有。";
 
 /* 主题颜色名称 */
 "accent.blue" = "蓝色";
@@ -115,11 +109,8 @@
 "accent.teal" = "青色";
 
 /* 提示 */
-"toast.adBlockOn" = "已开启广告拦截";
-"toast.adBlockOff" = "已关闭广告拦截";
 "toast.blockedExternal" = "已拦截站外跳转";
 "toast.blockedPopup" = "已拦截弹出窗口";
-"toast.downloadBlocked" = "已阻止下载文件";
 "toast.domainChanged" = "已切换域名";
 "toast.domainReset" = "已恢复默认域名";
 "toast.downloadAdded" = "已加入下载";
@@ -136,7 +127,6 @@
 "toast.noVideoUrlShort" = "这条记录还没有视频地址";
 "toast.saveFailed" = "保存失败，请检查钥匙串权限";
 "toast.saved" = "已保存";
-"toast.webCacheCleared" = "网页缓存已清除";
 
 /* PlayerKit 播放器 */
 "player.status.preparing" = "准备中…";
@@ -180,3 +170,31 @@
 "settings.sync.deviceName" = "本机名称：%1$@（手机端会显示这个名字）";
 "sync.last" = "上次同步：%1$@ · %2$@";
 "sync.toast.received" = "已与 %1$@ 同步";
+
+/* 原生页面 */
+"site.loading" = "正在加载…";
+"site.empty" = "没有找到内容，请稍后重试";
+"site.detailFailed" = "详情加载失败，请稍后重试";
+"search.resultTitle" = "搜索：%1$@";
+"detail.episodes" = "选集 / 线路";
+"detail.noLines" = "暂未解析到可播放线路，请稍后重试";
+"site.loadingMore" = "正在加载更多…";
+"detail.score" = "评分";
+"detail.type" = "类型";
+"detail.region" = "地区";
+"detail.year" = "年份";
+"detail.updated" = "更新";
+"detail.popularity" = "人气";
+"detail.actors" = "主演";
+"detail.director" = "导演";
+"detail.summary" = "剧情简介";
+"detail.noSummary" = "暂无剧情简介";
+"detail.episodeCount" = "%1$d 集";
+"detail.playEpisode" = "立即播放 %1$@";
+"settings.loadingGlass.title" = "加载界面毛玻璃";
+"settings.loadingGlass.desc" = "数值越小越透明，越能看清加载时后面的页面；拖动时可在下方实时预览。";
+"settings.loadingGlass.value" = "%1$d%%";
+"detail.resumeEpisode" = "继续播放 %1$@";
+"detail.progressDetail" = "看到 %1$@ / %2$@";
+"detail.progressPosition" = "看到 %1$@";
+"detail.watched" = "已看完 · %1$@";

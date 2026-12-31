@@ -1,6 +1,6 @@
 import Foundation
 
-/// 不经过 WebView，直接请求播放页 HTML，从 `temLineList` 里解析 m3u8。
+/// 直接请求播放页 HTML，从 `temLineList` 里解析 m3u8。
 enum PlayPageResolver {
     static func resolve(baseUrl: String, videoId: String, sid: String) async -> String? {
         if videoId.isEmpty || sid.isEmpty { return nil }
@@ -50,7 +50,7 @@ enum PlayPageResolver {
         return nil
     }
 
-    private static func decode(_ raw: String) -> String {
+    static func decode(_ raw: String) -> String {
         if raw.isEmpty { return "" }
         var body = raw
         if let range = raw.range(of: "aHR0") {

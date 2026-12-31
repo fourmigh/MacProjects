@@ -8,10 +8,7 @@ final class MineModel: ObservableObject {
 
     @Published var section = 0
     @Published var baseUrlInput = ""
-    @Published var adBlock = true
-    @Published var cacheSize: Int64?
     @Published var videoCacheSize: Int64 = 0
-    @Published var confirmClearWeb = false
     @Published var confirmClearVideo = false
     @Published var tmdbKeyInput = ""
 
@@ -19,12 +16,10 @@ final class MineModel: ObservableObject {
 
     func sync(controller: BrowserController) {
         baseUrlInput = controller.settings.baseUrl
-        adBlock = controller.settings.adBlockEnabled
         tmdbKeyInput = controller.settings.storedTmdbApiKey
     }
 
-    func refreshCache(controller: BrowserController) {
-        cacheSize = controller.webCacheSize()
+    func refreshCache() {
         videoCacheSize = VideoDownloadManager.shared.cacheSize()
     }
 }
@@ -85,39 +80,23 @@ struct MineView: View {
         .background(Color(red: 0.07, green: 0.07, blue: 0.095))
         .onAppear {
             model.sync(controller: controller)
-            model.refreshCache(controller: controller)
+            model.refreshCache()
         }
-        .alert(
-            L("settings.clearWeb.title", "清除网页缓存"),
-            isPresented: Binding(
-                get: { model.confirmClearWeb },
-                set: { model.confirmClearWeb = $0 }
-            )
-        ) {
-            Button(L("common.cancel", "取消"), role: .cancel) {}
-            Button(L("settings.clear.action", "清除"), role: .destructive) {
-                model.confirmClearWeb = false
-                controller.clearWebCache()
-                model.refreshCache(controller: controller)
+        .overlay {
+            if model.confirmClearVideo {
+                PlayerConfirmDialog(
+                    title: L("settings.clearVideo.title", "清除视频缓存"),
+                    message: L("settings.clearVideo.message", "删除所有视频缓存和下载任务？"),
+                    confirmTitle: L("settings.clear.action", "清除"),
+                    cancelTitle: L("common.cancel", "取消"),
+                    onConfirm: {
+                        model.confirmClearVideo = false
+                        VideoDownloadManager.shared.clearAll()
+                        model.refreshCache()
+                    },
+                    onCancel: { model.confirmClearVideo = false }
+                )
             }
-        } message: {
-            Text(L("settings.clearWeb.message", "删除页面和图片缓存？删除后需要重新下载。"))
-        }
-        .alert(
-            L("settings.clearVideo.title", "清除视频缓存"),
-            isPresented: Binding(
-                get: { model.confirmClearVideo },
-                set: { model.confirmClearVideo = $0 }
-            )
-        ) {
-            Button(L("common.cancel", "取消"), role: .cancel) {}
-            Button(L("settings.clear.action", "清除"), role: .destructive) {
-                model.confirmClearVideo = false
-                VideoDownloadManager.shared.clearAll()
-                model.refreshCache(controller: controller)
-            }
-        } message: {
-            Text(L("settings.clearVideo.message", "删除所有视频缓存和下载任务？"))
         }
     }
 
@@ -180,13 +159,12 @@ struct MineView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: layout.spacing(14)) {
                 domainCard
+                loadingGlassCard
                 historySyncCard
                 PlayerDefaultSettingView()
                 PlayerGestureSettingView()
                 PlayerAccentSettingView()
-                adBlockCard
                 tmdbCard
-                webCacheCard
                 videoCacheCard
                 aboutCard
             }
@@ -329,24 +307,31 @@ struct MineView: View {
         return "\(sas[..<middle]) \(sas[middle...])"
     }
 
-    private var adBlockCard: some View {
+    private var loadingGlassCard: some View {
         SettingsCard {
-            Toggle(isOn: Binding(
-                get: { model.adBlock },
-                set: { enabled in
-                    model.adBlock = enabled
-                    controller.setAdBlock(enabled)
-                }
-            )) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(L("settings.adBlock.title", "广告拦截"))
-                        .layoutFont(.headline)
-                    Text(L("settings.adBlock.desc", "隐藏广告位与广告样式，不影响播放器"))
-                        .layoutFont(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            Text(L("settings.loadingGlass.title", "加载界面毛玻璃"))
+                .layoutFont(.headline)
+            Text(L("settings.loadingGlass.desc", "数值越小越透明，越能看清加载时后面的页面；拖动时可在下方实时预览。"))
+                .layoutFont(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: layout.spacing(10)) {
+                Slider(
+                    value: Binding(
+                        get: { Double(controller.loadingGlassOpacity) },
+                        set: { value in
+                            let clamped = Float(min(max(value, 0), 1))
+                            controller.loadingGlassOpacity = clamped
+                            controller.settings.loadingGlassOpacity = clamped
+                        }
+                    ),
+                    in: 0...1
+                )
+                Text(LF("settings.loadingGlass.value", "%1$d%%", Int((controller.loadingGlassOpacity * 100).rounded())))
+                    .layoutFont(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: layout.size(42), alignment: .trailing)
             }
-            .toggleStyle(.switch)
+            LoadingGlassPreview(opacity: Double(controller.loadingGlassOpacity))
         }
     }
 
@@ -373,29 +358,6 @@ struct MineView: View {
                 .layoutFont(.body)
                 .frame(minHeight: layout.controlHeight())
                 .buttonStyle(.borderedProminent)
-            }
-        }
-    }
-
-    private var webCacheCard: some View {
-        SettingsCard {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(L("settings.webCache.title", "网页缓存"))
-                        .layoutFont(.headline)
-                    Text(L("settings.webCache.desc", "页面和图片缓存在本地，点右上角刷新才会重新下载。"))
-                        .layoutFont(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(cacheSizeText)
-                        .layoutFont(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(L("settings.clear.action", "清除")) {
-                    model.confirmClearWeb = true
-                }
-                .layoutFont(.body)
-                .frame(minHeight: layout.controlHeight())
             }
         }
     }
@@ -429,17 +391,10 @@ struct MineView: View {
                 .layoutFont(.headline)
             Text(L("settings.about.version", "WebFilm 1.0"))
                 .layoutFont(.body)
-            Text(L("settings.about.desc", "只做网页封装，不修改影片资源。播放和下载产生的视频缓存仅保存在本机，可在上方手动清除；视频内容由站点提供，版权归其合法持有人所有。"))
+            Text(L("settings.about.desc", "原生界面读取站点公开数据，不修改影片资源。播放和下载产生的视频缓存仅保存在本机，可在上方手动清除；视频内容由站点提供，版权归其合法持有人所有。"))
                 .layoutFont(.caption)
                 .foregroundStyle(.secondary)
         }
-    }
-
-    private var cacheSizeText: String {
-        if let size = model.cacheSize {
-            return LF("settings.webCache.used", "已用 %1$@", formatCacheSize(size))
-        }
-        return L("settings.cache.calculating", "正在计算…")
     }
 
     private func formatCacheSize(_ bytes: Int64) -> String {
@@ -506,7 +461,7 @@ struct NavPanelView: View {
             Divider()
             if ordered.isEmpty {
                 VStack(spacing: layout.spacing(8)) {
-                    Text(L("nav.panel.empty", "还没有读取到栏目，请等待页面加载完成。"))
+                    Text(L("nav.panel.empty", "还没有读取到栏目，请稍后重试。"))
                         .foregroundStyle(.secondary)
                         .layoutFont(.callout)
                 }
@@ -531,18 +486,11 @@ struct NavPanelView: View {
                                 Button {
                                     controller.selectTab(path: item.path)
                                 } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.label)
-                                            .layoutFont(.body)
-                                            .foregroundStyle(.primary)
-                                        Text(item.path)
-                                            .layoutFont(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
+                                    Text(item.label)
+                                        .layoutFont(.body)
+                                        .foregroundStyle(.primary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
 
@@ -576,6 +524,48 @@ struct NavPanelView: View {
                 }
             }
         }
+    }
+}
+
+private struct LoadingGlassPreview: View {
+    let opacity: Double
+    @ObservedObject private var layout = LayoutMetrics.shared
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(red: 0.16, green: 0.22, blue: 0.33), Color(red: 0.28, green: 0.18, blue: 0.25)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            HStack(spacing: layout.spacing(8)) {
+                ForEach(0..<3, id: \.self) { index in
+                    RoundedRectangle(cornerRadius: layout.radius(5))
+                        .fill(Color.white.opacity(index == 1 ? 0.30 : 0.18))
+                        .frame(width: layout.size(44), height: layout.size(62))
+                }
+            }
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .opacity(opacity)
+            Color.black.opacity(0.06)
+            VStack(spacing: layout.spacing(6)) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(L("site.loading", "正在加载…"))
+                    .layoutFont(.caption)
+                    .foregroundStyle(.white.opacity(0.95))
+                    .shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: layout.size(112))
+        .clipShape(RoundedRectangle(cornerRadius: layout.radius(9)))
+        .overlay(
+            RoundedRectangle(cornerRadius: layout.radius(9))
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
+        .allowsHitTesting(false)
     }
 }
 

@@ -11,7 +11,7 @@ struct VideoLine: Identifiable, Equatable {
     var idValue: String { identity }
 }
 
-/// 从网页导航解析出来的栏目，iconKey 用于映射本地图标。
+/// 从站点导航解析出来的栏目，iconKey 用于映射本地图标。
 struct NavItem: Identifiable, Equatable {
     var label: String
     var path: String

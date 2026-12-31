@@ -47,6 +47,16 @@ public struct HistoryPanel: View {
     }
 
     public var body: some View {
+        ZStack {
+            content
+            dialogs
+        }
+        .animation(.easeInOut(duration: 0.15), value: model.pendingClear)
+        .animation(.easeInOut(duration: 0.15), value: model.pendingRemove?.key)
+        .animation(.easeInOut(duration: 0.15), value: model.pendingRemoveDownload?.1)
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             HStack {
                 Text(PlayerStrings.historyTitle)
@@ -85,43 +95,45 @@ public struct HistoryPanel: View {
                 }
             }
         }
-        .confirmationDialog(
-            PlayerStrings.historyClearConfirm,
-            isPresented: $model.pendingClear,
-            titleVisibility: .visible
-        ) {
-            Button(PlayerStrings.historyConfirm, role: .destructive) { onClear() }
-            Button(PlayerStrings.historyCancel, role: .cancel) {}
+    }
+
+    @ViewBuilder
+    private var dialogs: some View {
+        if model.pendingClear {
+            PlayerConfirmDialog(
+                title: PlayerStrings.historyClearConfirm,
+                confirmTitle: PlayerStrings.historyConfirm,
+                cancelTitle: PlayerStrings.historyCancel,
+                onConfirm: {
+                    model.pendingClear = false
+                    onClear()
+                },
+                onCancel: { model.pendingClear = false }
+            )
         }
-        .confirmationDialog(
-            PlayerStrings.historyDeleteConfirm,
-            isPresented: Binding(
-                get: { model.pendingRemove != nil },
-                set: { if !$0 { model.pendingRemove = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button(PlayerStrings.historyDelete, role: .destructive) {
-                if let entry = model.pendingRemove { onRemove(entry) }
-                model.pendingRemove = nil
-            }
-            Button(PlayerStrings.historyCancel, role: .cancel) { model.pendingRemove = nil }
+        if let entry = model.pendingRemove {
+            PlayerConfirmDialog(
+                title: PlayerStrings.historyDeleteConfirm,
+                confirmTitle: PlayerStrings.historyDelete,
+                cancelTitle: PlayerStrings.historyCancel,
+                onConfirm: {
+                    model.pendingRemove = nil
+                    onRemove(entry)
+                },
+                onCancel: { model.pendingRemove = nil }
+            )
         }
-        .confirmationDialog(
-            PlayerStrings.historyRemoveDownload,
-            isPresented: Binding(
-                get: { model.pendingRemoveDownload != nil },
-                set: { if !$0 { model.pendingRemoveDownload = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button(PlayerStrings.historyDelete, role: .destructive) {
-                if let item = model.pendingRemoveDownload {
+        if let item = model.pendingRemoveDownload {
+            PlayerConfirmDialog(
+                title: PlayerStrings.historyRemoveDownload,
+                confirmTitle: PlayerStrings.historyDelete,
+                cancelTitle: PlayerStrings.historyCancel,
+                onConfirm: {
+                    model.pendingRemoveDownload = nil
                     onRemoveDownload(item.0, item.1)
-                }
-                model.pendingRemoveDownload = nil
-            }
-            Button(PlayerStrings.historyCancel, role: .cancel) { model.pendingRemoveDownload = nil }
+                },
+                onCancel: { model.pendingRemoveDownload = nil }
+            )
         }
     }
 
