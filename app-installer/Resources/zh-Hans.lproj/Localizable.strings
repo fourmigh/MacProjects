@@ -59,8 +59,11 @@
 /* 图形界面 */
 "menu.about" = "关于应用安装器";
 "menu.quit" = "退出应用安装器";
-"menu.showWindow" = "打开主窗口";
+"menu.noApps" = "没有可打开的应用";
+"menu.needsUpdateTitle" = "%1$@ · 需更新";
+"menu.buildingTitle" = "%1$@ · %2$@";
 "statusItem.tooltip" = "MacProjects 应用安装器";
+"statusItem.buildingStage" = "构建 %1$@：%2$@";
 "window.title" = "MacProjects 应用安装器";
 "list.heading" = "项目文件夹";
 "table.folderColumn" = "文件夹";

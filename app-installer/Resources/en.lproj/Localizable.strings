@@ -59,8 +59,11 @@
 /* Graphical interface */
 "menu.about" = "About App Installer";
 "menu.quit" = "Quit App Installer";
-"menu.showWindow" = "Show Main Window";
+"menu.noApps" = "No apps to open";
+"menu.needsUpdateTitle" = "%1$@ · Update required";
+"menu.buildingTitle" = "%1$@ · %2$@";
 "statusItem.tooltip" = "MacProjects App Installer";
+"statusItem.buildingStage" = "Building %1$@: %2$@";
 "window.title" = "MacProjects App Installer";
 "list.heading" = "Project Folders";
 "table.folderColumn" = "Folder";

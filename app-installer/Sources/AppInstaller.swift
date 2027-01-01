@@ -938,6 +938,186 @@ final class ProjectCellView: NSTableCellView {
     }
 }
 
+final class AppMenuRowView: NSView {
+    enum Mode {
+        case normal
+        case needsUpdate
+        case building
+    }
+
+    var onClick: (() -> Void)?
+    var isEnabled = true {
+        didSet {
+            if !isEnabled {
+                hovered = false
+            }
+            needsDisplay = true
+        }
+    }
+
+    private(set) var mode: Mode = .normal
+    private var titleText = ""
+    private var progress: CGFloat = 0
+    private var hovered = false
+    private var trackingArea: NSTrackingArea?
+    private var animationTimer: Timer?
+    private var animationPhase: CGFloat = 0
+
+    init(width: CGFloat) {
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 24))
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        animationTimer?.invalidate()
+    }
+
+    override var isFlipped: Bool {
+        true
+    }
+
+    override var acceptsFirstResponder: Bool {
+        true
+    }
+
+    func configure(title: String, mode: Mode, enabled: Bool) {
+        self.titleText = title
+        self.mode = mode
+        self.progress = 0
+        stopAnimating()
+        isEnabled = enabled
+        needsDisplay = true
+    }
+
+    func setBuilding(stage: String, progress: CGFloat, appName: String) {
+        titleText = LF("menu.buildingTitle", "%1$@ · %2$@", appName, stage)
+        mode = .building
+        self.progress = min(max(progress, 0), 1)
+        isEnabled = false
+        startAnimatingIfNeeded()
+        needsDisplay = true
+    }
+
+    func stopAnimating() {
+        animationTimer?.invalidate()
+        animationTimer = nil
+    }
+
+    private func startAnimatingIfNeeded() {
+        guard animationTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.animationPhase += 0.07
+            if self.animationPhase > 1 {
+                self.animationPhase -= 1
+            }
+            self.needsDisplay = true
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        animationTimer = timer
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea = trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled else { return }
+        hovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // 菜单项由本视图自己处理点击，避免 NSMenu 自动关闭。
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isEnabled else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(point) else { return }
+        onClick?()
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let trackRect = bounds.insetBy(dx: 5, dy: 2)
+        let trackPath = NSBezierPath(roundedRect: trackRect, xRadius: 4, yRadius: 4)
+
+        if hovered && isEnabled {
+            NSColor.controlAccentColor.withAlphaComponent(0.22).setFill()
+            trackPath.fill()
+        }
+
+        if mode == .building {
+            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            trackPath.fill()
+
+            NSGraphicsContext.saveGraphicsState()
+            trackPath.addClip()
+            let fillWidth = max(trackRect.height, trackRect.width * progress)
+            let fillRect = NSRect(
+                x: trackRect.minX,
+                y: trackRect.minY,
+                width: min(fillWidth, trackRect.width),
+                height: trackRect.height
+            )
+            NSColor.controlAccentColor.withAlphaComponent(0.32).setFill()
+            NSBezierPath(roundedRect: fillRect, xRadius: 4, yRadius: 4).fill()
+
+            let bandWidth = max(64, trackRect.width * 0.35)
+            let bandX = trackRect.minX - bandWidth + (trackRect.width + bandWidth) * animationPhase
+            if let gradient = NSGradient(colors: [
+                NSColor.controlAccentColor.withAlphaComponent(0.0),
+                NSColor.controlAccentColor.withAlphaComponent(0.42),
+                NSColor.controlAccentColor.withAlphaComponent(0.0)
+            ]) {
+                gradient.draw(
+                    in: NSRect(x: bandX, y: trackRect.minY, width: bandWidth, height: trackRect.height),
+                    angle: 0
+                )
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let textColor: NSColor = (isEnabled || mode == .building) ? .labelColor : .disabledControlTextColor
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.menuFont(ofSize: 0),
+            .foregroundColor: textColor,
+            .paragraphStyle: paragraph
+        ]
+        let textRect = NSRect(x: 14, y: 3, width: bounds.width - 28, height: bounds.height - 6)
+        (titleText as NSString).draw(
+            with: textRect,
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+            attributes: attributes
+        )
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate {
     private var window: NSWindow!
     private let tableView = NSTableView()
@@ -953,6 +1133,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private var projects: [ProjectItem] = []
     private var isBusy = false
     private var statusItem: NSStatusItem?
+    private var activeStatusMenu: NSMenu?
+    private var statusMenuRowViews: [String: AppMenuRowView] = [:]
+    private var buildingFolderName: String?
+    private var buildingAppName: String?
+    private var buildingStage = ""
+    private var buildingProgress: CGFloat = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenu()
@@ -975,22 +1161,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = item
+        setStatusItemIcon(
+            symbolName: "shippingbox",
+            description: L("statusItem.tooltip", "MacProjects 应用安装器")
+        )
         if let button = item.button {
-            let tooltip = L("statusItem.tooltip", "MacProjects 应用安装器")
-            let configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
-            let image = NSImage(
-                systemSymbolName: "shippingbox",
-                accessibilityDescription: tooltip
-            )?.withSymbolConfiguration(configuration)
-            image?.isTemplate = true
-            button.image = image
-            button.imagePosition = .imageOnly
-            button.toolTip = tooltip
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
-        statusItem = item
+    }
+
+    private func setStatusItemIcon(symbolName: String, description: String) {
+        guard let button = statusItem?.button else { return }
+        let configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        let image = NSImage(
+            systemSymbolName: symbolName,
+            accessibilityDescription: description
+        )?.withSymbolConfiguration(configuration)
+        image?.isTemplate = true
+        button.image = image
+        button.imagePosition = .imageOnly
+        button.toolTip = description
     }
 
     @objc private func statusItemClicked(_ sender: Any?) {
@@ -1004,13 +1197,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
 
     private func showStatusMenu() {
         let menu = NSMenu()
-        let showItem = NSMenuItem(
-            title: L("menu.showWindow", "打开主窗口"),
-            action: #selector(showMainWindowAction(_:)),
-            keyEquivalent: ""
-        )
-        showItem.target = self
-        menu.addItem(showItem)
+        menu.autoenablesItems = false
+        statusMenuRowViews.removeAll()
+
+        let scanned = scanProjects(repoRoot: repoRoot)
+        let installable = scanned.filter { $0.isInstallable }
+        if installable.isEmpty {
+            let emptyItem = NSMenuItem(
+                title: L("menu.noApps", "没有可打开的应用"),
+                action: nil,
+                keyEquivalent: ""
+            )
+            emptyItem.isEnabled = false
+            menu.addItem(emptyItem)
+        } else {
+            let rowWidth = statusMenuRowWidth(for: installable)
+            for project in installable {
+                let appName = project.manifest?.appName ?? project.folderName
+                let row = AppMenuRowView(width: rowWidth)
+                let isThisBuilding = isBusy && buildingFolderName == project.folderName
+                if isThisBuilding {
+                    row.setBuilding(
+                        stage: buildingStage,
+                        progress: buildingProgress,
+                        appName: appName
+                    )
+                } else {
+                    switch project.state {
+                    case .upToDate:
+                        row.configure(title: appName, mode: .normal, enabled: !isBusy)
+                    case .needsBuild:
+                        row.configure(
+                            title: LF("menu.needsUpdateTitle", "%1$@ · 需更新", appName),
+                            mode: .needsUpdate,
+                            enabled: !isBusy
+                        )
+                    case .noManifest, .sharedLibrary:
+                        continue
+                    }
+                }
+                row.onClick = { [weak self, weak menu] in
+                    self?.statusMenuRowClicked(project: project, menu: menu)
+                }
+                let item = NSMenuItem()
+                item.view = row
+                item.title = appName
+                statusMenuRowViews[project.folderName] = row
+                menu.addItem(item)
+            }
+        }
+
         menu.addItem(.separator())
         let quitItem = NSMenuItem(
             title: L("menu.quit", "退出应用安装器"),
@@ -1019,13 +1255,120 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         )
         quitItem.target = NSApp
         menu.addItem(quitItem)
+        activeStatusMenu = menu
         statusItem?.menu = menu
         statusItem?.button?.performClick(nil)
         statusItem?.menu = nil
+        activeStatusMenu = nil
+        for row in statusMenuRowViews.values {
+            row.stopAnimating()
+        }
+        statusMenuRowViews.removeAll()
     }
 
-    @objc private func showMainWindowAction(_ sender: Any?) {
-        showMainWindow()
+    private func statusMenuRowWidth(for projects: [ProjectItem]) -> CGFloat {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.menuFont(ofSize: 0)]
+        func textWidth(_ text: String) -> CGFloat {
+            ceil((text as NSString).size(withAttributes: attributes).width)
+        }
+        func buildingWidth(appName: String) -> CGFloat {
+            let stages = [
+                L("gui.buildStarting", "开始构建…"),
+                L("status.preparingEnvironment", "准备环境…"),
+                LF("status.generatingApp", "生成 %1$@.app…", appName),
+                LF("status.signingApp", "签名 %1$@.app…", appName),
+                L("status.writingApps", "写入 apps/…"),
+                L("status.done", "完成")
+            ]
+            return stages.map {
+                textWidth(LF("menu.buildingTitle", "%1$@ · %2$@", appName, $0))
+            }.max() ?? 0
+        }
+
+        var maxWidth: CGFloat = 0
+        for project in projects {
+            let appName = project.manifest?.appName ?? project.folderName
+            let isThisBuilding = isBusy && buildingFolderName == project.folderName
+            if isThisBuilding {
+                maxWidth = max(maxWidth, buildingWidth(appName: appName))
+                continue
+            }
+            switch project.state {
+            case .noManifest, .sharedLibrary:
+                continue
+            case .upToDate:
+                maxWidth = max(maxWidth, textWidth(appName))
+            case .needsBuild:
+                maxWidth = max(
+                    maxWidth,
+                    textWidth(LF("menu.needsUpdateTitle", "%1$@ · 需更新", appName))
+                )
+                maxWidth = max(maxWidth, buildingWidth(appName: appName))
+            }
+        }
+        return max(120, maxWidth + 28)
+    }
+
+    private func statusMenuRowClicked(project: ProjectItem, menu: NSMenu?) {
+        guard !isBusy else { return }
+        switch project.state {
+        case .noManifest, .sharedLibrary:
+            return
+        case .upToDate:
+            if let appURL = project.appURL {
+                menu?.cancelTracking()
+                NSWorkspace.shared.open(appURL)
+            }
+        case .needsBuild:
+            startBuild(for: project, openAfterBuild: true)
+        }
+    }
+
+    private func updateBuildingUI(stage: String) {
+        guard let appName = buildingAppName else { return }
+        buildingStage = stage
+        buildingProgress = max(buildingProgress, progressForStage(stage, appName: appName))
+        detailStatusLabel.stringValue = stage
+        detailStatusLabel.textColor = .secondaryLabelColor
+        let tooltip = LF("statusItem.buildingStage", "构建 %1$@：%2$@", appName, stage)
+        setStatusItemIcon(symbolName: "arrow.triangle.2.circlepath", description: tooltip)
+        for (folderName, row) in statusMenuRowViews {
+            if folderName == buildingFolderName {
+                row.setBuilding(stage: stage, progress: buildingProgress, appName: appName)
+            } else {
+                row.isEnabled = false
+            }
+        }
+    }
+
+    private func progressForStage(_ stage: String, appName: String) -> CGFloat {
+        if stage == L("gui.buildStarting", "开始构建…") { return 0.05 }
+        if stage == L("status.preparingEnvironment", "准备环境…") { return 0.15 }
+        if stage == LF("status.generatingApp", "生成 %1$@.app…", appName) { return 0.45 }
+        if stage == LF("status.signingApp", "签名 %1$@.app…", appName) { return 0.80 }
+        if stage == L("status.writingApps", "写入 apps/…") { return 0.90 }
+        if stage == L("status.done", "完成") { return 1.0 }
+        return buildingProgress
+    }
+
+    private func resetStatusItemAppearance() {
+        guard let item = statusItem, let button = item.button else { return }
+        item.length = NSStatusItem.squareLength
+        button.title = ""
+        button.imagePosition = .imageOnly
+        setStatusItemIcon(
+            symbolName: "shippingbox",
+            description: L("statusItem.tooltip", "MacProjects 应用安装器")
+        )
+    }
+
+    private func closeStatusMenuIfOpen(completion: @escaping () -> Void) {
+        if activeStatusMenu != nil {
+            activeStatusMenu?.cancelTracking()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: completion)
+        } else {
+            completion()
+        }
     }
 
     private func showMainWindow() {
@@ -1323,7 +1666,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                 NSWorkspace.shared.open(appURL)
             }
         case .needsBuild:
-            startBuild(for: project)
+            startBuild(for: project, openAfterBuild: false)
         }
     }
 
@@ -1334,19 +1677,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
         }
     }
 
-    private func startBuild(for project: ProjectItem) {
+    private func startBuild(for project: ProjectItem, openAfterBuild: Bool) {
+        guard !isBusy else { return }
         isBusy = true
         logView.string = ""
         let root = repoRoot
         let folderName = project.folderName
         let projectURL = project.folderURL
+        buildingFolderName = folderName
+        buildingAppName = project.manifest?.appName ?? project.folderName
+        buildingStage = L("gui.buildStarting", "开始构建…")
+        buildingProgress = 0
         updateDetail()
-        detailStatusLabel.stringValue = L("gui.buildStarting", "开始构建…")
-        detailStatusLabel.textColor = .secondaryLabelColor
+        updateBuildingUI(stage: buildingStage)
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
-                _ = try AppBuilder.install(
+                let installedURL = try AppBuilder.install(
                     projectURL: projectURL,
                     repoRoot: root,
                     log: { chunk in
@@ -1356,30 +1703,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
                     },
                     status: { text in
                         DispatchQueue.main.async {
-                            self?.detailStatusLabel.stringValue = text
+                            self?.updateBuildingUI(stage: text)
                         }
                     }
                 )
                 DispatchQueue.main.async {
                     guard let self = self else { return }
                     self.isBusy = false
+                    self.buildingFolderName = nil
+                    self.buildingAppName = nil
+                    self.buildingStage = ""
+                    self.buildingProgress = 0
+                    self.resetStatusItemAppearance()
                     self.reloadProjects(selectingFolderName: folderName)
+                    self.closeStatusMenuIfOpen {
+                        if openAfterBuild {
+                            NSWorkspace.shared.open(installedURL)
+                        }
+                    }
                 }
             } catch {
                 let message = error.localizedDescription
                 DispatchQueue.main.async {
                     guard let self = self else { return }
                     self.isBusy = false
+                    self.buildingFolderName = nil
+                    self.buildingAppName = nil
+                    self.buildingStage = ""
+                    self.buildingProgress = 0
+                    self.resetStatusItemAppearance()
                     self.appendLog(LF("log.errorLine", "\n错误：%1$@\n", message))
                     self.reloadProjects(selectingFolderName: folderName)
                     self.detailStatusLabel.stringValue = LF("gui.buildFailedStatus", "构建失败：%1$@", message)
                     self.detailStatusLabel.textColor = .systemRed
-                    let alert = NSAlert()
-                    alert.alertStyle = .warning
-                    alert.messageText = L("alert.buildFailedTitle", "构建或安装失败")
-                    alert.informativeText = message
-                    alert.addButton(withTitle: L("alert.ok", "好"))
-                    alert.runModal()
+                    self.closeStatusMenuIfOpen {
+                        let alert = NSAlert()
+                        alert.alertStyle = .warning
+                        alert.messageText = L("alert.buildFailedTitle", "构建或安装失败")
+                        alert.informativeText = message
+                        alert.addButton(withTitle: L("alert.ok", "好"))
+                        NSApp.activate(ignoringOtherApps: true)
+                        alert.runModal()
+                    }
                 }
             }
         }
