@@ -126,6 +126,8 @@ public final class PlayerSession: ObservableObject {
         self._volume = Published(initialValue: min(max(prefs.volume, 0), 1))
         self._brightness = Published(initialValue: min(max(prefs.brightness, 0), 1))
         self.player.volume = self.volume
+        // macOS 上该属性默认 NO：播放期间由 AVFoundation 自动阻止显示器空闲休眠/调暗，暂停或播完自动释放
+        self.player.preventsDisplaySleepDuringVideoPlayback = true
 
         observePlayer()
         observeCursorSafety()
