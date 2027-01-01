@@ -41,7 +41,7 @@
 "onboarding.gesture.minimize.text" = "Swipe two fingers down";
 "onboarding.gesture.close.label" = "③ Close Window:";
 "onboarding.gesture.close.text" = "Swipe two fingers up";
-"onboarding.allGrantedHint" = "While Control is held, these gestures are handled only by TrackpadGestures, so the frontmost app will not zoom or scroll at the same time. The app lives in the menu bar (double-arrow icon); reopen the app to return to this window.";
+"onboarding.allGrantedHint" = "While Control is held, these gestures are handled only by TrackpadGestures, so the frontmost app will not zoom or scroll at the same time. The app lives in the menu bar (double-arrow icon): left-click to show or hide this window, right-click to open the gesture menu; reopening the app also brings this window back.";
 "onboarding.restartHint" = "This window refreshes automatically after you enable permissions in System Settings. If Input Monitoring does not take effect, quit and reopen the app.";
 "onboarding.action.recheck" = "Check Again";
 "onboarding.action.done" = "Done";

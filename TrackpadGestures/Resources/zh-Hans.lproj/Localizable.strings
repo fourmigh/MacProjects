@@ -41,7 +41,7 @@
 "onboarding.gesture.minimize.text" = "双指向下滑动";
 "onboarding.gesture.close.label" = "③ 关闭窗口：";
 "onboarding.gesture.close.text" = "双指向上滑动";
-"onboarding.allGrantedHint" = "按住 Control 时手势由本工具接管，前台应用不会同时缩放或滚动。应用常驻菜单栏（双箭头图标），再次打开应用可回到本窗口。";
+"onboarding.allGrantedHint" = "按住 Control 时手势由本工具接管，前台应用不会同时缩放或滚动。应用常驻菜单栏（双箭头图标），左键点击可显示或隐藏本窗口，右键可打开手势菜单；再次打开应用也可回到本窗口。";
 "onboarding.restartHint" = "在系统设置中开启后回到这里会自动刷新；若输入监控未生效，请退出并重新打开应用。";
 "onboarding.action.recheck" = "重新检查";
 "onboarding.action.done" = "完成";

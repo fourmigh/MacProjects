@@ -14,6 +14,10 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         super.init()
     }
 
+    var isVisible: Bool {
+        window?.isVisible == true
+    }
+
     func show() {
         if window == nil {
             let hosting = NSHostingController(rootView: OnboardingView(state: state) { [weak self] height in
@@ -31,13 +35,14 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
     }
 
-    func close() {
-        window?.close()
+    func hide() {
+        window?.orderOut(nil)
     }
 
-    func windowWillClose(_ notification: Notification) {
-        window = nil
-        hasSizedWindow = false
+    /// 关闭窗口仅隐藏，保留窗口实例与内容状态，应用继续常驻菜单栏。
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        sender.orderOut(nil)
+        return false
     }
 
     /// 根据内容高度自适应窗口高度，并限制在屏幕可用范围内（超出时由内部 ScrollView 滚动）。
@@ -184,7 +189,7 @@ struct OnboardingView: View {
                     .font(.callout)
                     Text(L(
                         "onboarding.allGrantedHint",
-                        "按住 Control 时手势由本工具接管，前台应用不会同时缩放或滚动。应用常驻菜单栏（双箭头图标），再次打开应用可回到本窗口。"
+                        "按住 Control 时手势由本工具接管，前台应用不会同时缩放或滚动。应用常驻菜单栏（双箭头图标），左键点击可显示或隐藏本窗口，右键可打开手势菜单；再次打开应用也可回到本窗口。"
                     ))
                     .font(.footnote)
                     .foregroundStyle(.secondary)

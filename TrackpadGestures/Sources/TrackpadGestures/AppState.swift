@@ -160,7 +160,15 @@ final class AppState: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func toggleOnboarding() {
+        if onboardingController?.isVisible == true {
+            onboardingController?.hide()
+        } else {
+            showOnboarding()
+        }
+    }
+
     func closeOnboarding() {
-        onboardingController?.close()
+        onboardingController?.hide()
     }
 }

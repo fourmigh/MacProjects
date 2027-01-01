@@ -1,8 +1,9 @@
 import AppKit
 
 /// 菜单栏状态项与下拉菜单（AppKit NSStatusItem，常驻菜单栏）。
+/// 左键点击显示/隐藏权限引导窗口，右键（或 Control+点击）弹出功能菜单。
 @MainActor
-final class MenuBarController: NSObject, NSMenuDelegate {
+final class MenuBarController: NSObject {
     private let state: AppState
     private let statusItem: NSStatusItem
     private let menu = NSMenu()
@@ -12,9 +13,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
         configureStatusItem()
-        menu.delegate = self
         menu.autoenablesItems = false
-        statusItem.menu = menu
     }
 
     private func configureStatusItem() {
@@ -29,13 +28,26 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         button.imagePosition = .imageOnly
         button.toolTip = description
         button.setAccessibilityLabel(description)
+        button.target = self
+        button.action = #selector(statusItemClicked(_:))
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
     }
 
-    // MARK: - NSMenuDelegate
+    @objc private func statusItemClicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            showMenu()
+        } else {
+            state.toggleOnboarding()
+        }
+    }
 
-    func menuWillOpen(_ menu: NSMenu) {
+    private func showMenu() {
         state.refreshPermissions()
         rebuildMenu()
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
     }
 
     private func rebuildMenu() {
