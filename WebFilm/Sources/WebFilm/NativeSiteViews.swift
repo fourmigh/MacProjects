@@ -514,74 +514,20 @@ struct SiteDetailView: View {
                 LazyVGrid(columns: lineColumns, spacing: layout.spacing(10)) {
                     ForEach(Array(detail.lines.enumerated()), id: \.element.identity) { _, line in
                         let progress = controller.detailProgress(for: line)
-                        let hasProgress = progress.map { $0.positionMs > 0 || $0.durationMs > 0 } ?? false
-                        let isLast = controller.detailIsLastWatched(line)
-                        let completed = hasProgress && (progress?.durationMs ?? 0) > 0
-                            && (progress?.positionMs ?? 0) >= (progress?.durationMs ?? 0) - 30_000
-                        let fraction: CGFloat = {
-                            guard let progress, progress.durationMs > 0 else { return 0 }
-                            return min(max(CGFloat(progress.positionMs) / CGFloat(progress.durationMs), 0), 1)
-                        }()
-                        let accent = Color(argb: PlayerPreferences.shared.accentColor)
-
-                        HStack(alignment: .center, spacing: layout.spacing(4)) {
-                            Button {
-                                controller.playLine(line)
-                            } label: {
-                                VStack(alignment: .leading, spacing: layout.spacing(4)) {
-                                    HStack(spacing: layout.spacing(6)) {
-                                        Image(systemName: completed ? "checkmark.circle.fill" : (isLast ? "play.circle.fill" : "play.circle"))
-                                        Text(line.name)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                    }
-                                    .layoutFont(.callout)
-                                    .foregroundStyle(.white)
-
-                                    if let progress, hasProgress {
-                                        GeometryReader { geo in
-                                            ZStack(alignment: .leading) {
-                                                Capsule().fill(Color.white.opacity(isLast ? 0.28 : 0.12))
-                                                Capsule()
-                                                    .fill(completed ? (isLast ? Color.white : Color.green.opacity(0.8)) : (isLast ? Color.white : accent))
-                                                    .frame(width: geo.size.width * fraction)
-                                            }
-                                        }
-                                        .frame(height: max(3, layout.size(4)))
-
-                                        Text(progressText(progress))
-                                            .font(.system(size: layout.font(.caption2)))
-                                            .foregroundStyle(.white.opacity(isLast ? 0.9 : 0.62))
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .padding(.horizontal, layout.padding(10))
-                                .padding(.vertical, layout.padding(7))
-                                .frame(minHeight: layout.bottomBarHeight, alignment: .leading)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(
-                                    isLast ? accent : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: layout.radius(8))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: layout.radius(8))
-                                        .stroke(Color.white.opacity(isLast ? 0.0 : 0.09), lineWidth: 1)
-                                )
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            Button {
+                        WatchProgressCard(
+                            title: line.name,
+                            positionMs: progress?.positionMs ?? 0,
+                            durationMs: progress?.durationMs ?? 0,
+                            isHighlighted: controller.detailIsLastWatched(line),
+                            download: WatchDownloadAction(
+                                symbol: "arrow.down.circle",
+                                color: .white.opacity(0.8),
+                                help: L("lines.download", "下载")
+                            ) {
                                 controller.downloadLine(line)
-                            } label: {
-                                Image(systemName: "arrow.down.circle")
-                                    .font(.system(size: layout.iconSize()))
-                                    .foregroundStyle(.white.opacity(0.8))
-                                    .frame(width: layout.controlHeight(), height: layout.controlHeight())
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: layout.radius(8)))
-                            }
-                            .buttonStyle(.plain)
-                            .help(L("lines.download", "下载"))
-                        }
+                            },
+                            onTap: { controller.playLine(line) }
+                        )
                     }
                 }
             }
@@ -598,14 +544,4 @@ struct SiteDetailView: View {
         )
     }
 
-    private func progressText(_ progress: EpisodeProgress) -> String {
-        let position = formatDuration(progress.positionMs)
-        if progress.durationMs > 0 {
-            if progress.positionMs >= progress.durationMs - 30_000 {
-                return LF("detail.watched", "已看完 · %1$@", position)
-            }
-            return LF("detail.progressDetail", "看到 %1$@ / %2$@", position, formatDuration(progress.durationMs))
-        }
-        return LF("detail.progressPosition", "看到 %1$@", position)
-    }
 }

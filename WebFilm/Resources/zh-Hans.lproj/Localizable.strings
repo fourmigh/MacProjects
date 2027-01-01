@@ -198,3 +198,4 @@
 "detail.progressDetail" = "看到 %1$@ / %2$@";
 "detail.progressPosition" = "看到 %1$@";
 "detail.watched" = "已看完 · %1$@";
+"history.count" = "%1$d 条记录";

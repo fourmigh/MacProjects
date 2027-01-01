@@ -69,6 +69,9 @@ public enum PlayerStrings {
 
     public static var historyTitle: String { t("history.title", "观看历史") }
     public static var historyEmpty: String { t("history.empty", "还没有观看记录") }
+    public static func historyCount(_ count: Int) -> String {
+        String(format: t("history.count", "%1$d 条记录"), count)
+    }
     public static var historyClear: String { t("history.clear", "清空历史") }
     public static var historyClearConfirm: String { t("history.clear.confirm", "删除全部本地视频并隐藏观看历史？") }
     public static var historyDelete: String { t("history.delete", "删除") }

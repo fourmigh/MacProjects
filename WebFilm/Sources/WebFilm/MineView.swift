@@ -45,9 +45,9 @@ struct MineView: View {
                         model.section = index
                     } label: {
                         Text(L(item.key, item.fallback))
-                            .font(.system(size: layout.font(.callout), weight: model.section == index ? .semibold : .regular))
+                            .font(.system(size: layout.font(.headline), weight: model.section == index ? .semibold : .regular))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, layout.padding(7))
+                            .padding(.vertical, layout.padding(10))
                             .background(
                                 RoundedRectangle(cornerRadius: layout.radius(7))
                                     .fill(model.section == index

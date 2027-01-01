@@ -198,3 +198,4 @@
 "detail.progressDetail" = "Watched %1$@ / %2$@";
 "detail.progressPosition" = "Watched %1$@";
 "detail.watched" = "Finished · %1$@";
+"history.count" = "%1$d entries";
