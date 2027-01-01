@@ -952,16 +952,98 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTableViewDataSource,
     private let repoRoot = detectRepoRoot()
     private var projects: [ProjectItem] = []
     private var isBusy = false
+    private var statusItem: NSStatusItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMenu()
+        setupStatusItem()
         setupWindow()
         NSApp.activate(ignoringOtherApps: true)
         reloadProjects()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            showMainWindow()
+        }
+        return true
+    }
+
+    private func setupStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            let tooltip = L("statusItem.tooltip", "MacProjects 应用安装器")
+            let configuration = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+            let image = NSImage(
+                systemSymbolName: "shippingbox",
+                accessibilityDescription: tooltip
+            )?.withSymbolConfiguration(configuration)
+            image?.isTemplate = true
+            button.image = image
+            button.imagePosition = .imageOnly
+            button.toolTip = tooltip
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        statusItem = item
+    }
+
+    @objc private func statusItemClicked(_ sender: Any?) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            showStatusMenu()
+        } else {
+            toggleMainWindow()
+        }
+    }
+
+    private func showStatusMenu() {
+        let menu = NSMenu()
+        let showItem = NSMenuItem(
+            title: L("menu.showWindow", "打开主窗口"),
+            action: #selector(showMainWindowAction(_:)),
+            keyEquivalent: ""
+        )
+        showItem.target = self
+        menu.addItem(showItem)
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(
+            title: L("menu.quit", "退出应用安装器"),
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: ""
+        )
+        quitItem.target = NSApp
+        menu.addItem(quitItem)
+        statusItem?.menu = menu
+        statusItem?.button?.performClick(nil)
+        statusItem?.menu = nil
+    }
+
+    @objc private func showMainWindowAction(_ sender: Any?) {
+        showMainWindow()
+    }
+
+    private func showMainWindow() {
+        guard let window = window else { return }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func toggleMainWindow() {
+        guard let window = window else { return }
+        if window.isVisible {
+            window.orderOut(nil)
+        } else {
+            showMainWindow()
+        }
     }
 
     private func setupMenu() {
@@ -1348,6 +1430,6 @@ if !runCLIIfNeeded() {
     let application = NSApplication.shared
     let delegate = AppDelegate()
     application.delegate = delegate
-    application.setActivationPolicy(.regular)
+    application.setActivationPolicy(.accessory)
     application.run()
 }

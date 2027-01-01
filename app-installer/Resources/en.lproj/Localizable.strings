@@ -59,6 +59,8 @@
 /* Graphical interface */
 "menu.about" = "About App Installer";
 "menu.quit" = "Quit App Installer";
+"menu.showWindow" = "Show Main Window";
+"statusItem.tooltip" = "MacProjects App Installer";
 "window.title" = "MacProjects App Installer";
 "list.heading" = "Project Folders";
 "table.folderColumn" = "Folder";

@@ -62,6 +62,7 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key>         <string>1</string>
     <key>LSMinimumSystemVersion</key>  <string>12.0</string>
     <key>LSApplicationCategoryType</key> <string>public.app-category.utilities</string>
+    <key>LSUIElement</key>              <true/>
     <key>NSHighResolutionCapable</key> <true/>
 </dict>
 </plist>

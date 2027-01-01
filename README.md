@@ -47,6 +47,8 @@ open AppInstaller.app                # 左侧列项目文件夹；右侧按“�
 
 - 构建产物放在根目录 `apps/<AppName>.app`（git 忽略）；装好后可直接 `open apps/<AppName>.app`。
   打包时会在 App 内写入源码指纹构建戳；界面据此判断仓库里代码有没有比 App 新。
+- `AppInstaller.app` 自身常驻顶部菜单栏（不显示 Dock 图标）：左键点图标显示/隐藏窗口，右键菜单可打开主窗口或退出；
+  关闭主窗口不退出进程。
 - 每个需要打包的项目只写一个 `app.json` 声明名称、Bundle ID、入口、环境变量、权限说明和 setup/ready，
   不再各自维护 `make_app.sh`。详细字段见 [`app-installer/README.md`](app-installer/README.md)。
 - 根目录下没有 `app.json`、但包含 `Package.swift` 的目录会被识别为「共享库」（如 `PlayerKit/`、`MovieDb/`），

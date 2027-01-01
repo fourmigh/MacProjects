@@ -1,6 +1,13 @@
 # AppInstaller — 根目录应用安装器
 
 原生 Swift/AppKit 小应用，放在本仓库根目录使用（构建产物 `MacProjects/AppInstaller.app`）。
+它以菜单栏常驻模式运行（`.accessory` / `LSUIElement`，不在 Dock 和 Cmd+Tab 显示），顶部菜单栏图标是单色模板
+SF Symbol `shippingbox`：
+
+- 左键点击菜单栏图标：显示/隐藏主窗口；
+- 右键点击：菜单「打开主窗口」「退出应用安装器」；
+- 关闭主窗口只是隐藏，进程继续常驻菜单栏，只有菜单栏右键「退出应用安装器」才结束。
+
 窗口左边直接列出根目录下的项目文件夹（跳过隐藏目录、`apps/`、`app-installer/` 自身和 `*.app`），选中文件夹后右边显示版本状态和主按钮：
 
 - 没有 `app.json` 的文件夹：显示提示，不提供操作按钮。
