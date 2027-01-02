@@ -10,7 +10,6 @@
 /* Top bar and bottom navigation */
 "topbar.back" = "Back";
 "topbar.search" = "Search";
-"topbar.reload" = "Reload";
 "topbar.lines" = "Video Sources";
 "nav.home" = "Home";
 "nav.search" = "Search";
@@ -199,3 +198,4 @@
 "detail.progressPosition" = "Watched %1$@";
 "detail.watched" = "Finished · %1$@";
 "history.count" = "%1$d entries";
+"common.clear" = "Clear";

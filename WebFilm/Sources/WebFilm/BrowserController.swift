@@ -44,12 +44,13 @@ final class BrowserController: NSObject, ObservableObject {
 
     // 主界面 UI 状态
     @Published var selectedPath = "/index.html"
+    /// 底栏当前应高亮的栏目路径；搜索页、「我的」页以及从它们进入的详情页为 nil。
+    @Published var activeNavPath: String? = nil
     @Published var showMine = false
     @Published var searchResult = false
-    @Published var showSearchDialog = false
     @Published var toastMessage: String?
     @Published var searchHomeKeyword = ""
-    @Published var searchDialogKeyword = ""
+    @Published var topBarKeyword = ""
 
     let maxNavTabs = 8
 
@@ -59,7 +60,31 @@ final class BrowserController: NSObject, ObservableObject {
     private var didEnterOfflineMode = false
     private var toastWorkItem: DispatchWorkItem?
     private var navTimeoutWorkItem: DispatchWorkItem?
-    private var backStack: [SiteRoute] = []
+    /// 返回栈条目：普通页面返回时按路由重新加载；从「我的」页发起的搜索返回时恢复搜索前快照。
+    private enum BackEntry {
+        case page(SiteRoute, navPath: String?)
+        case mine(PageSnapshot)
+    }
+
+    /// 进入「我的」页发起搜索前的页面状态，返回「我的」时恢复，避免底层残留搜索页或重新请求首页。
+    private struct PageSnapshot {
+        let route: SiteRoute
+        let pageTitle: String
+        let cards: [SiteVideoCard]
+        let cardsError: String?
+        let nextPagePath: String?
+        let detail: SiteDetail?
+        let detailWatch: HistoryEntry?
+        let detailError: String?
+        let isPlayingPage: Bool
+        let lines: [VideoLine]
+        let selectedPath: String
+        let activeNavPath: String?
+        let searchHomeKeyword: String
+        let searchResult: Bool
+    }
+
+    private var backStack: [BackEntry] = []
     private var loadTask: Task<Void, Never>?
     private var loadToken = UUID()
 
@@ -152,6 +177,7 @@ final class BrowserController: NSObject, ObservableObject {
 
     func showSearchHome() {
         showMine = false
+        activeNavPath = nil
         searchResult = false
         backStack.removeAll()
         loadTask?.cancel()
@@ -173,7 +199,6 @@ final class BrowserController: NSObject, ObservableObject {
     }
 
     func loadCategory(path: String, title: String, push: Bool = true) {
-        showMine = false
         searchResult = false
         loadCards(
             target: .category(path: path, title: title),
@@ -190,6 +215,7 @@ final class BrowserController: NSObject, ObservableObject {
         title: String,
         push: Bool,
         selectedPath: String? = nil,
+        returnToMine: Bool = false,
         fetch: @escaping () async -> (cards: [SiteVideoCard], nextPath: String?)
     ) {
         loadTask?.cancel()
@@ -201,12 +227,24 @@ final class BrowserController: NSObject, ObservableObject {
         loadTask = Task { [weak self] in
             let result = await fetch()
             guard let self, !Task.isCancelled, self.loadToken == token else { return }
-            if push && self.route != target {
-                self.backStack.append(self.route)
+            if push {
+                if returnToMine {
+                    // 在覆盖页面状态之前保存搜索前的页面，返回「我的」时恢复。
+                    let snapshot = self.capturePageSnapshot()
+                    self.backStack.append(.mine(snapshot))
+                } else if self.route != target {
+                    self.backStack.append(.page(self.route, navPath: self.currentNavPath()))
+                }
             }
+            self.showMine = false
             self.route = target
             self.pageTitle = title
-            if let selectedPath { self.selectedPath = selectedPath }
+            if let selectedPath {
+                self.selectedPath = selectedPath
+                self.activeNavPath = selectedPath
+            } else if case .search = target {
+                self.activeNavPath = nil
+            }
             self.detailWatch = nil
             self.detail = nil
             self.detailError = nil
@@ -256,12 +294,13 @@ final class BrowserController: NSObject, ObservableObject {
     private func startSearch(keyword: String, push: Bool) {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        showMine = false
+        let returnToMine = push && showMine
         searchHomeKeyword = trimmed
         loadCards(
             target: .search(keyword: trimmed),
             title: LF("search.resultTitle", "搜索：%1$@", trimmed),
-            push: push
+            push: push,
+            returnToMine: returnToMine
         ) { [settings] in
             let cards = await SiteClient.search(baseUrl: settings.baseUrl, keyword: trimmed)
             return (cards, nil)
@@ -282,26 +321,33 @@ final class BrowserController: NSObject, ObservableObject {
     }
 
     func goBack() -> Bool {
-        guard let previous = backStack.popLast() else { return false }
-        switch previous {
-        case .home:
-            showSearchHome()
-        case .category(let path, let title):
-            loadCategory(path: path, title: title, push: false)
-        case .search(let keyword):
-            startSearch(keyword: keyword, push: false)
-        case .detail(let card):
-            loadDetail(card: card, push: false)
+        guard let entry = backStack.popLast() else { return false }
+        switch entry {
+        case .mine(let snapshot):
+            restorePageSnapshot(snapshot)
+            showMine = true
+            updateBackState()
+            return true
+        case .page(let previous, let navPath):
+            switch previous {
+            case .home:
+                showSearchHome()
+                activeNavPath = navPath
+            case .category(let path, let title):
+                loadCategory(path: path, title: title, push: false)
+            case .search(let keyword):
+                startSearch(keyword: keyword, push: false)
+            case .detail(let card):
+                activeNavPath = navPath
+                loadDetail(card: card, push: false)
+            }
+            return true
         }
-        return true
     }
 
     func handleBack() {
         if isPageLoading {
-            loadTask?.cancel()
-            loadTask = nil
-            isPageLoading = false
-            cardsLoadingMore = false
+            cancelPendingLoad()
             return
         }
         if showMine {
@@ -311,14 +357,85 @@ final class BrowserController: NSObject, ObservableObject {
         _ = goBack()
     }
 
+    /// 取消进行中的页面加载，并让晚到的结果失效。
+    private func cancelPendingLoad() {
+        loadTask?.cancel()
+        loadTask = nil
+        loadToken = UUID()
+        isPageLoading = false
+        cardsLoading = false
+        cardsLoadingMore = false
+        detailLoading = false
+    }
+
+    /// 进入「我的」页：取消未完成的页面加载，避免遮罩残留或晚到结果把页面切走。
+    func openMine() {
+        cancelPendingLoad()
+        showMine = true
+    }
+
+    private func capturePageSnapshot() -> PageSnapshot {
+        PageSnapshot(
+            route: route,
+            pageTitle: pageTitle,
+            cards: cards,
+            cardsError: cardsError,
+            nextPagePath: nextPagePath,
+            detail: detail,
+            detailWatch: detailWatch,
+            detailError: detailError,
+            isPlayingPage: isPlayingPage,
+            lines: lines,
+            selectedPath: selectedPath,
+            activeNavPath: activeNavPath,
+            searchHomeKeyword: searchHomeKeyword,
+            searchResult: searchResult
+        )
+    }
+
+    private func restorePageSnapshot(_ snapshot: PageSnapshot) {
+        route = snapshot.route
+        pageTitle = snapshot.pageTitle
+        cards = snapshot.cards
+        cardsError = snapshot.cardsError
+        nextPagePath = snapshot.nextPagePath
+        detail = snapshot.detail
+        detailWatch = snapshot.detailWatch
+        detailError = snapshot.detailError
+        isPlayingPage = snapshot.isPlayingPage
+        lines = snapshot.lines
+        selectedPath = snapshot.selectedPath
+        activeNavPath = snapshot.activeNavPath
+        searchHomeKeyword = snapshot.searchHomeKeyword
+        searchResult = snapshot.searchResult
+        cardsLoading = false
+        cardsLoadingMore = false
+        detailLoading = false
+        isPageLoading = false
+    }
+
     private func updateBackState() {
         canGoBack = !backStack.isEmpty
     }
 
     func openDetail(_ card: SiteVideoCard) {
+        let navPath = currentNavPath()
         showMine = false
         searchResult = false
-        loadDetail(card: card, push: true)
+        loadDetail(card: card, push: true, sourceNavPath: navPath)
+    }
+
+    /// 当前路由/来源对应的底栏高亮栏目；搜索页、「我的」页及从它们进入的详情页返回 nil。
+    private func currentNavPath() -> String? {
+        if showMine { return nil }
+        switch route {
+        case .category(let path, _):
+            return path
+        case .search, .home:
+            return nil
+        case .detail:
+            return activeNavPath
+        }
     }
 
     func openDetailFromURL(_ url: String, title: String = "") {
@@ -335,7 +452,7 @@ final class BrowserController: NSObject, ObservableObject {
         openDetail(card)
     }
 
-    private func loadDetail(card: SiteVideoCard, push: Bool) {
+    private func loadDetail(card: SiteVideoCard, push: Bool, sourceNavPath: String? = nil) {
         loadTask?.cancel()
         let token = UUID()
         loadToken = token
@@ -346,8 +463,11 @@ final class BrowserController: NSObject, ObservableObject {
             let parsed = await SiteClient.detail(card: card, baseUrl: self?.settings.baseUrl ?? SettingsStore.defaultBaseUrl)
             guard let self, !Task.isCancelled, self.loadToken == token else { return }
             let target = SiteRoute.detail(card: card)
-            if push && self.route != target {
-                self.backStack.append(self.route)
+            if push {
+                if self.route != target {
+                    self.backStack.append(.page(self.route, navPath: sourceNavPath))
+                }
+                self.activeNavPath = sourceNavPath
             }
             self.route = target
             self.pageTitle = card.title
@@ -388,7 +508,6 @@ final class BrowserController: NSObject, ObservableObject {
     }
 
     func selectTab(path: String) {
-        showMine = false
         if let item = orderedNavItems().first(where: { $0.path == path }) {
             backStack.removeAll()
             loadCategory(path: path, title: item.label, push: false)
@@ -425,7 +544,7 @@ final class BrowserController: NSObject, ObservableObject {
     // MARK: - 离线模式
 
     private func enterOfflineMode() {
-        showMine = true
+        openMine()
         searchResult = false
         MineModel.shared.section = 0
         if !didEnterOfflineMode {

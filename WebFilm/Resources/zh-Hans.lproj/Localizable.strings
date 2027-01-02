@@ -10,7 +10,6 @@
 /* 顶栏与底栏 */
 "topbar.back" = "返回";
 "topbar.search" = "搜索";
-"topbar.reload" = "刷新";
 "topbar.lines" = "视频线路";
 "nav.home" = "首页";
 "nav.search" = "搜索";
@@ -199,3 +198,4 @@
 "detail.progressPosition" = "看到 %1$@";
 "detail.watched" = "已看完 · %1$@";
 "history.count" = "%1$d 条记录";
+"common.clear" = "清除";

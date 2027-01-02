@@ -12,6 +12,11 @@ struct ContentView: View {
     private var bottomItems: [NavItem] { controller.bottomNavItems() }
     private var navEmpty: Bool { bottomItems.isEmpty }
     private var showSearchHome: Bool { controller.route == .home && !controller.showMine }
+    /// 搜索首页不需要顶部标题栏；「我的」页仅在底栏显示栏目时保留顶栏，其余页面始终保留。
+    private var showsTopBar: Bool {
+        if controller.showMine { return !navEmpty }
+        return controller.route != .home
+    }
     private var bottomInset: CGFloat {
         layout.bottomBarHeight + layout.spacing(6)
     }
@@ -40,12 +45,6 @@ struct ContentView: View {
             }
         }
         .accentColor(Color(argb: prefs.accentColor))
-        .sheet(isPresented: Binding(
-            get: { controller.showSearchDialog },
-            set: { if !$0 { controller.showSearchDialog = false } }
-        )) {
-            SearchDialogView(controller: controller)
-        }
     }
 
     private var playerRoot: some View {
@@ -54,7 +53,9 @@ struct ContentView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                topBar
+                if showsTopBar {
+                    topBar
+                }
 
                 ZStack(alignment: .bottom) {
                     pageContent
@@ -143,30 +144,7 @@ struct ContentView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: layout.spacing(12))
-            if !controller.showMine {
-                Button {
-                    controller.searchDialogKeyword = ""
-                    controller.showSearchDialog = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: layout.size(15)))
-                        .frame(width: layout.size(28), height: layout.size(28))
-                }
-                .buttonStyle(.plain)
-                .help(L("topbar.search", "搜索"))
-
-                if controller.route != .home {
-                    Button {
-                        controller.reload()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: layout.size(15)))
-                            .frame(width: layout.size(28), height: layout.size(28))
-                    }
-                    .buttonStyle(.plain)
-                    .help(L("topbar.reload", "刷新"))
-                }
-            }
+            topBarSearchField
         }
         .padding(.horizontal, layout.padding(12))
         .frame(height: layout.topBarHeight)
@@ -174,6 +152,44 @@ struct ContentView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
         }
+    }
+
+    private var topBarSearchField: some View {
+        HStack(spacing: layout.spacing(6)) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: layout.size(12)))
+                .foregroundStyle(.white.opacity(0.55))
+            TextField(L("search.placeholder", "输入片名或演员"), text: $controller.topBarKeyword)
+                .textFieldStyle(.plain)
+                .font(.system(size: layout.font(.callout)))
+                .foregroundStyle(.white)
+                .onSubmit { submitTopBarSearch() }
+            if !controller.topBarKeyword.isEmpty {
+                Button {
+                    controller.topBarKeyword = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: layout.size(13)))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+                .buttonStyle(.plain)
+                .help(L("common.clear", "清除"))
+            }
+        }
+        .padding(.horizontal, layout.padding(10))
+        .frame(width: layout.size(230), height: layout.controlHeight())
+        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: layout.radius(8)))
+        .overlay(
+            RoundedRectangle(cornerRadius: layout.radius(8))
+                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+        )
+    }
+
+    private func submitTopBarSearch() {
+        let keyword = controller.topBarKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return }
+        controller.searchHomeKeyword = keyword
+        controller.search(keyword: keyword)
     }
 
     private var titleText: String {
@@ -202,14 +218,14 @@ struct ContentView: View {
                     icon: "person.fill",
                     selected: controller.showMine
                 ) {
-                    controller.showMine = true
+                    controller.openMine()
                 }
             } else {
                 ForEach(bottomItems) { item in
                     bottomButton(
                         label: item.label,
                         icon: iconName(for: item.iconKey),
-                        selected: !controller.showMine && controller.selectedPath == item.path
+                        selected: isNavItemSelected(item.path)
                     ) {
                         controller.selectTab(path: item.path)
                     }
@@ -219,7 +235,7 @@ struct ContentView: View {
                     icon: "person.fill",
                     selected: controller.showMine
                 ) {
-                    controller.showMine = true
+                    controller.openMine()
                 }
             }
         }
@@ -228,6 +244,19 @@ struct ContentView: View {
         .background(Color(red: 0.075, green: 0.075, blue: 0.1).opacity(Double(controller.overlayAlpha)))
         .overlay(alignment: .top) {
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+        }
+    }
+
+    /// 底栏栏目高亮按当前路由判断：搜索页和「我的」页不高亮任何栏目。
+    private func isNavItemSelected(_ path: String) -> Bool {
+        if controller.showMine { return false }
+        switch controller.route {
+        case .category(let routePath, _):
+            return routePath == path
+        case .search:
+            return false
+        case .detail, .home:
+            return controller.activeNavPath == path
         }
     }
 
@@ -391,78 +420,5 @@ struct SearchHomeView: View {
             return LF("search.resumeHintSimple", "点击空白处继续播放：%1$@ · %2$@", snapshot.title, time)
         }
         return LF("search.resumeHint", "点击空白处继续播放：%1$@ · %2$@ · %3$@", snapshot.title, snapshot.episodeName, time)
-    }
-}
-
-// MARK: - 搜索弹窗
-
-struct SearchDialogView: View {
-    @ObservedObject var controller: BrowserController
-    @ObservedObject var layout = LayoutMetrics.shared
-
-    private func submit() {
-        let keyword = controller.searchDialogKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty else { return }
-        controller.showSearchDialog = false
-        controller.showMine = false
-        controller.searchHomeKeyword = keyword
-        controller.search(keyword: keyword)
-    }
-
-    private var canSubmit: Bool {
-        !controller.searchDialogKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: layout.spacing(16)) {
-            Text(L("search.dialog.title", "搜索影片"))
-                .font(.system(size: layout.font(.title2), weight: .bold))
-
-            TextField(L("search.placeholder", "输入片名或演员"), text: $controller.searchDialogKeyword)
-                .textFieldStyle(.plain)
-                .font(.system(size: layout.font(.title3)))
-                .foregroundStyle(.white)
-                .padding(.horizontal, layout.padding(14))
-                .frame(height: layout.bottomBarHeight)
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: layout.radius(10)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: layout.radius(10))
-                        .stroke(Color.white.opacity(0.2), lineWidth: 1)
-                )
-                .onSubmit { submit() }
-
-            HStack(spacing: layout.spacing(12)) {
-                Spacer()
-                Button {
-                    controller.showSearchDialog = false
-                } label: {
-                    Text(L("common.cancel", "取消"))
-                        .font(.system(size: layout.font(.title3), weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: layout.size(150), height: layout.bottomBarHeight)
-                        .background(Color.white.opacity(0.16), in: RoundedRectangle(cornerRadius: layout.radius(10)))
-                        .contentShape(RoundedRectangle(cornerRadius: layout.radius(10)))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    submit()
-                } label: {
-                    Text(L("search.action", "搜索"))
-                        .font(.system(size: layout.font(.title3), weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: layout.size(150), height: layout.bottomBarHeight)
-                        .background(
-                            Color.accentColor.opacity(canSubmit ? 1 : 0.4),
-                            in: RoundedRectangle(cornerRadius: layout.radius(10))
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: layout.radius(10)))
-                }
-                .buttonStyle(.plain)
-                .disabled(!canSubmit)
-            }
-        }
-        .padding(layout.padding(24))
-        .frame(width: layout.size(480))
     }
 }

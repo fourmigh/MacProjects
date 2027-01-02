@@ -457,7 +457,7 @@ struct NavPanelView: View {
                 }
             }
             .padding(.horizontal, layout.padding(16))
-            .padding(.vertical, layout.padding(10))
+            .padding(.vertical, layout.padding(8))
             Divider()
             if ordered.isEmpty {
                 VStack(spacing: layout.spacing(8)) {
