@@ -695,11 +695,8 @@ final class BrowserController: NSObject, ObservableObject {
         let items = bottomNavItems()
         guard !items.isEmpty else { return }
         if !items.contains(where: { $0.path == selectedPath }) {
-            let first = items[0]
-            selectedPath = first.path
-            if navReady {
-                loadCategory(path: first.path, title: first.label, push: false)
-            }
+            // 只修正选中值，不主动导航；栏目切换由底栏点击或启动加载显式触发。
+            selectedPath = items[0].path
         }
     }
 
