@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import PlayerKit
 import LayoutKit
@@ -36,6 +37,7 @@ struct MineView: View {
     @ObservedObject var prefs = PlayerPreferences.shared
     @ObservedObject var layout = LayoutMetrics.shared
     @ObservedObject var sync = HistorySyncService.shared
+    @ObservedObject var touchpadPermission = TouchpadPermission.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -81,6 +83,10 @@ struct MineView: View {
         .onAppear {
             model.sync(controller: controller)
             model.refreshCache()
+            touchpadPermission.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            touchpadPermission.refresh()
         }
         .overlay {
             if model.confirmClearVideo {
@@ -161,6 +167,7 @@ struct MineView: View {
                 domainCard
                 loadingGlassCard
                 historySyncCard
+                touchpadPermissionCard
                 PlayerDefaultSettingView()
                 PlayerGestureSettingView()
                 PlayerAccentSettingView()
@@ -301,6 +308,52 @@ struct MineView: View {
         }
     }
 
+    // MARK: - 无线触摸板权限
+
+    private var touchpadPermissionCard: some View {
+        SettingsCard {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L("settings.touchpad.title", "无线触摸板"))
+                        .layoutFont(.headline)
+                    Text(L("settings.touchpad.desc", "手机触摸板的「鼠标」模式需要「辅助功能」权限才能移动系统光标；播放器和窗口手势不受影响。"))
+                        .layoutFont(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(
+                    touchpadPermission.accessibilityTrusted
+                        ? L("settings.touchpad.granted", "已授权")
+                        : L("settings.touchpad.denied", "未授权")
+                )
+                .layoutFont(.caption)
+                .foregroundStyle(touchpadPermission.accessibilityTrusted ? Color.green : Color.orange)
+            }
+            if touchpadPermission.accessibilityTrusted {
+                Text(L("settings.touchpad.ready", "鼠标模式可用。如果光标仍不移动，请退出并重新打开 WebFilm。"))
+                    .layoutFont(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(L("settings.touchpad.hint", "在「系统设置 → 隐私与安全性 → 辅助功能」里勾选 WebFilm，授权后需退出并重新打开 WebFilm。"))
+                    .layoutFont(.caption)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: layout.spacing(8)) {
+                    Button(L("settings.touchpad.request", "请求权限")) {
+                        touchpadPermission.request()
+                    }
+                    .layoutFont(.body)
+                    .frame(minHeight: layout.controlHeight())
+                    .buttonStyle(.borderedProminent)
+                    Button(L("settings.touchpad.openSettings", "打开辅助功能设置")) {
+                        touchpadPermission.openSettings()
+                    }
+                    .layoutFont(.body)
+                    .frame(minHeight: layout.controlHeight())
+                }
+            }
+        }
+    }
+
     private static func spacedSas(_ sas: String) -> String {
         guard sas.count == 6 else { return sas }
         let middle = sas.index(sas.startIndex, offsetBy: 3)
@@ -343,7 +396,7 @@ struct MineView: View {
                 .layoutFont(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: layout.spacing(8)) {
-                TextField(L("settings.tmdb.placeholder", "32 位 API Key"), text: $model.tmdbKeyInput)
+                SecureField(L("settings.tmdb.placeholder", "32 位 API Key"), text: $model.tmdbKeyInput)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: layout.font(.body)))
                     .frame(height: layout.controlHeight())

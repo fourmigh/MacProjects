@@ -26,7 +26,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>用于在同一 Wi-Fi 下与 Android 版 WebFilm 同步观看历史。</string>
+    <string>用于在同一 Wi-Fi 下与 Android 版 WebFilm 同步观看历史和使用无线触摸板。</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_webfilm-sync._tcp</string>

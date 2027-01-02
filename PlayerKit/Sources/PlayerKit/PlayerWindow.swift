@@ -392,7 +392,7 @@ public final class PlayerSession: ObservableObject {
         showGestureHint(PlayerStrings.gestureBrightness(Int((next * 100).rounded())))
     }
 
-    func showGestureHint(_ text: String) {
+    public func showGestureHint(_ text: String) {
         gestureHint = text
         gestureHintWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
@@ -571,7 +571,7 @@ public final class PlayerSession: ObservableObject {
     }
 
     /// 横滑手势结束时跳转到目标位置（单位毫秒）。
-    func seekFromGesture(toMs targetMs: Int64) {
+    public func seekFromGesture(toMs targetMs: Int64) {
         let maxMs = durationMs > 0 ? durationMs : targetMs
         let target = min(max(targetMs, 0), maxMs)
         let wasPlaying = isPlaying

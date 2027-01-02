@@ -364,6 +364,82 @@ struct LanLinkSelfTest {
             check(response == Data("echo:ok".utf8), "second client request")
         }
 
+        // 持久加密会话：一次握手后连续发送单向 NOTIFY 帧，连接保持打开
+        let notifyLock = NSLock()
+        var receivedNotifies: [String] = []
+        var closeEvents: [String] = []
+        server.registerNotify(route: "touchpad/control") { request in
+            let text = String(data: request.payload, encoding: .utf8) ?? ""
+            notifyLock.lock()
+            receivedNotifies.append(text)
+            notifyLock.unlock()
+        }
+        func waitCondition(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<100 {
+                if condition() { return true }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+            return condition()
+        }
+        do {
+            let session = try await client.openSession(
+                host: "127.0.0.1",
+                port: port,
+                timeout: 5
+            ) { error in
+                notifyLock.lock()
+                closeEvents.append("CLOSED:\(String(describing: error))")
+                notifyLock.unlock()
+            }
+            try await session.send(route: "touchpad/control", payload: Data("one".utf8))
+            try await session.send(route: "touchpad/control", payload: Data("two".utf8))
+            let arrived = await waitCondition {
+                notifyLock.lock()
+                defer { notifyLock.unlock() }
+                return receivedNotifies == ["one", "two"]
+            }
+            check(arrived, "persistent notify frames received in order")
+            check(!session.isClosed, "session stays open after notify")
+            // 持久会话存在时普通请求/响应仍可用
+            let response = try await client.request(host: "127.0.0.1", port: port, route: "history/sync", payload: Data("ok".utf8))
+            check(response == Data("echo:ok".utf8), "request works alongside persistent session")
+            session.close()
+            check(session.isClosed, "session closed locally")
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            notifyLock.lock()
+            let localCloseEvents = closeEvents.count
+            notifyLock.unlock()
+            check(localCloseEvents == 0, "local close does not trigger onClosed")
+
+            // 对端停止时持久会话收到关闭通知
+            let remoteSession = try await client.openSession(
+                host: "127.0.0.1",
+                port: port,
+                timeout: 5
+            ) { error in
+                notifyLock.lock()
+                closeEvents.append("CLOSED:\(String(describing: error))")
+                notifyLock.unlock()
+            }
+            try await remoteSession.send(route: "touchpad/control", payload: Data("three".utf8))
+            let gotThree = await waitCondition {
+                notifyLock.lock()
+                defer { notifyLock.unlock() }
+                return receivedNotifies.last == "three"
+            }
+            check(gotThree, "notify before server stop")
+            server.stop()
+            let gotClose = await waitCondition {
+                notifyLock.lock()
+                defer { notifyLock.unlock() }
+                return !closeEvents.isEmpty
+            }
+            check(gotClose, "session onClosed triggered when server stops")
+            remoteSession.close()
+        } catch {
+            check(false, "persistent session failed: \(error)")
+        }
+
         // 持久化：重新打开 store 身份和已配对设备不变
         do {
             let reloaded = LanLinkStore(directory: serverDir, defaultDeviceName: "别的名字")

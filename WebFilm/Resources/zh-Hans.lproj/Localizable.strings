@@ -170,6 +170,16 @@
 "sync.last" = "上次同步：%1$@ · %2$@";
 "sync.toast.received" = "已与 %1$@ 同步";
 
+/* 无线触摸板 */
+"settings.touchpad.title" = "无线触摸板";
+"settings.touchpad.desc" = "手机触摸板的「鼠标」模式需要「辅助功能」权限才能移动系统光标；播放器和窗口手势不受影响。";
+"settings.touchpad.granted" = "已授权";
+"settings.touchpad.denied" = "未授权";
+"settings.touchpad.ready" = "鼠标模式可用。如果光标仍不移动，请退出并重新打开 WebFilm。";
+"settings.touchpad.hint" = "在「系统设置 → 隐私与安全性 → 辅助功能」里勾选 WebFilm，授权后需退出并重新打开 WebFilm。";
+"settings.touchpad.request" = "请求权限";
+"settings.touchpad.openSettings" = "打开辅助功能设置";
+
 /* 原生页面 */
 "site.loading" = "正在加载…";
 "site.empty" = "没有找到内容，请稍后重试";

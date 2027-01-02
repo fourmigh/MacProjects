@@ -34,6 +34,7 @@ enum Wire {
     static let typePairReject: UInt8 = 0x06
     static let typeRequest: UInt8 = 0x20
     static let typeResponse: UInt8 = 0x21
+    static let typeNotify: UInt8 = 0x22
     static let typeError: UInt8 = 0x7f
 
     static let intentSession: UInt8 = 0
@@ -219,15 +220,36 @@ enum Wire {
     // MARK: 加密通道内的业务消息
 
     static func requestPayload(route: String, payload: Data) throws -> Data {
-        var data = Data([typeRequest])
+        try routeMessage(type: typeRequest, route: route, payload: payload)
+    }
+
+    static func parseRequest(_ payload: Data) throws -> (route: String, payload: Data) {
+        try parseRouteMessage(payload, type: typeRequest, label: "REQUEST")
+    }
+
+    /// 单向通知帧：携带 route + 不透明负载，服务端不返回 RESPONSE，用于持久会话里的连续动作。
+    static func notifyPayload(route: String, payload: Data) throws -> Data {
+        try routeMessage(type: typeNotify, route: route, payload: payload)
+    }
+
+    static func parseNotify(_ payload: Data) throws -> (route: String, payload: Data) {
+        try parseRouteMessage(payload, type: typeNotify, label: "NOTIFY")
+    }
+
+    private static func routeMessage(type: UInt8, route: String, payload: Data) throws -> Data {
+        var data = Data([type])
         try appendString(route, to: &data)
         data.append(payload)
         return data
     }
 
-    static func parseRequest(_ payload: Data) throws -> (route: String, payload: Data) {
-        guard payload.count >= 1, payload[payload.startIndex] == typeRequest else {
-            throw LanLinkError.badRequest("不是 REQUEST")
+    private static func parseRouteMessage(
+        _ payload: Data,
+        type: UInt8,
+        label: String
+    ) throws -> (route: String, payload: Data) {
+        guard payload.count >= 1, payload[payload.startIndex] == type else {
+            throw LanLinkError.badRequest("不是 \(label)")
         }
         var offset = 1
         let route = try readString(payload, offset: &offset)
@@ -311,7 +333,8 @@ enum Handshake {
 }
 
 /// 握手完成后的加密帧通道：AES-256-GCM，双向各自计数 nonce（4 字节 0 + 8 字节计数器）。
-final class EncryptedChannel {
+/// 用 actor 串行化收发，保证计数器与帧顺序一致。
+actor EncryptedChannel {
     private let connection: FrameConnection
     private let sendKey: Data
     private let receiveKey: Data

@@ -13,6 +13,8 @@ public final class LanLinkServer: @unchecked Sendable {
     private let lock = NSLock()
     private var listener: NWListener?
     private var handlers: [String: (LinkRequest) throws -> Data] = [:]
+    private var notifiers: [String: (LinkRequest) -> Void] = [:]
+    private var connections: [ObjectIdentifier: FrameConnection] = [:]
     private var pending: [String: PendingPairing] = [:]
     private var currentPort: UInt16 = 0
 
@@ -49,6 +51,14 @@ public final class LanLinkServer: @unchecked Sendable {
     public func register(route: String, handler: @escaping (LinkRequest) throws -> Data) {
         lock.lock()
         handlers[route] = handler
+        lock.unlock()
+    }
+
+    /// 注册单向通知路由：持久会话里客户端连续发 NOTIFY 帧，服务端只回调，不返回响应；
+    /// 回调异常不会断开连接。
+    public func registerNotify(route: String, handler: @escaping (LinkRequest) -> Void) {
+        lock.lock()
+        notifiers[route] = handler
         lock.unlock()
     }
 
@@ -89,8 +99,11 @@ public final class LanLinkServer: @unchecked Sendable {
         currentPort = 0
         let pendings = Array(pending.values)
         pending.removeAll()
+        let openConnections = Array(connections.values)
+        connections.removeAll()
         lock.unlock()
         current?.cancel()
+        for conn in openConnections { conn.close() }
         for item in pendings { item.reject() }
         if hadListener {
             DispatchQueue.main.async { [weak self] in
@@ -159,7 +172,16 @@ public final class LanLinkServer: @unchecked Sendable {
     // MARK: 连接处理
 
     private func handleConnection(_ conn: FrameConnection) async {
-        defer { conn.close() }
+        let connId = ObjectIdentifier(conn)
+        lock.lock()
+        connections[connId] = conn
+        lock.unlock()
+        defer {
+            lock.lock()
+            connections.removeValue(forKey: connId)
+            lock.unlock()
+            conn.close()
+        }
         var errorAllowed = true
         do {
             conn.armTimeout(10)
@@ -225,35 +247,60 @@ public final class LanLinkServer: @unchecked Sendable {
         return handlers[route]
     }
 
+    private func notifier(for route: String) -> ((LinkRequest) -> Void)? {
+        lock.lock()
+        defer { lock.unlock() }
+        return notifiers[route]
+    }
+
     private func handleSession(_ conn: FrameConnection, hello: Wire.Hello, keys: HandshakeKeys) async {
         do {
             let channel = EncryptedChannel(connection: conn, keys: keys, isInitiator: false)
+            // 首帧沿用 20 秒超时；收到首帧后解除，持久会话可长时间空闲等待后续动作
             conn.armTimeout(20)
-            let requestFrame = try await channel.receive()
-            let parsed = try Wire.parseRequest(requestFrame)
-            let response: Data
-            if let handler = handler(for: parsed.route) {
-                let request = LinkRequest(
-                    peerDeviceId: hello.deviceId,
-                    peerDeviceName: hello.deviceName,
-                    route: parsed.route,
-                    payload: parsed.payload
-                )
-                do {
-                    let result = try handler(request)
-                    response = Wire.responsePayload(status: 0, payload: result)
-                } catch {
-                    let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    response = Wire.responsePayload(status: 1, payload: Data(message.utf8))
+            var firstFrame = true
+            while true {
+                let requestFrame = try await channel.receive()
+                if firstFrame {
+                    firstFrame = false
+                    conn.disarmTimeout()
                 }
-            } else {
-                response = Wire.responsePayload(
-                    status: 1,
-                    payload: Data("没有注册路由：\(parsed.route)".utf8)
-                )
+                if requestFrame.first == Wire.typeNotify {
+                    let parsed = try Wire.parseNotify(requestFrame)
+                    guard let notifier = notifier(for: parsed.route) else { continue }
+                    let request = LinkRequest(
+                        peerDeviceId: hello.deviceId,
+                        peerDeviceName: hello.deviceName,
+                        route: parsed.route,
+                        payload: parsed.payload
+                    )
+                    notifier(request)
+                    continue
+                }
+                let parsed = try Wire.parseRequest(requestFrame)
+                let response: Data
+                if let handler = handler(for: parsed.route) {
+                    let request = LinkRequest(
+                        peerDeviceId: hello.deviceId,
+                        peerDeviceName: hello.deviceName,
+                        route: parsed.route,
+                        payload: parsed.payload
+                    )
+                    do {
+                        let result = try handler(request)
+                        response = Wire.responsePayload(status: 0, payload: result)
+                    } catch {
+                        let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                        response = Wire.responsePayload(status: 1, payload: Data(message.utf8))
+                    }
+                } else {
+                    response = Wire.responsePayload(
+                        status: 1,
+                        payload: Data("没有注册路由：\(parsed.route)".utf8)
+                    )
+                }
+                try await channel.send(response)
             }
-            try await channel.send(response)
-            conn.disarmTimeout()
         } catch {
             // 加密通道建立后的错误直接关闭连接，客户端会返回连接已断开
         }

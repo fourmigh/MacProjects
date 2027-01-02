@@ -31,6 +31,7 @@
 | [`TrackpadGestures/`](TrackpadGestures/README.md) | 应用 | 全局菜单栏触控板手势工具：按住 Control 双指张开/捏合切换最前台应用窗口全屏，可扩展更多手势 | 可用 |
 | [`MovieDb/`](MovieDb/README.md) | 共享库 | Swift Package：TMDb 系列电影查询、标题清洗与本地缓存 | 共享库 |
 | [`LanLink/`](LanLink/README.md) | 共享库 | Swift Package：局域网加密通道（Bonjour 广播、数字比对配对、长期公钥固定、AES-256-GCM 路由收发），与 Android 版线协议一致；WebFilm 用它与手机同步观看历史 | 共享库 |
+| [`TouchpadKit/`](TouchpadKit/README.md) | 共享库 | Swift Package：接收 Android 无线触摸板的加密动作帧，转换为播放器手势、窗口操作与系统鼠标事件；WebFilm 用它在 Mac 端接收触摸板控制 | 共享库 |
 
 ## 根目录应用安装器（通用）
 

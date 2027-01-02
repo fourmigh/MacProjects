@@ -21,7 +21,7 @@
     "NSAppTransportSecurity": {
       "NSAllowsArbitraryLoads": true
     },
-    "NSLocalNetworkUsageDescription": "用于在同一 Wi-Fi 下与 Android 版 WebFilm 同步观看历史。",
+    "NSLocalNetworkUsageDescription": "用于在同一 Wi-Fi 下与 Android 版 WebFilm 同步观看历史和使用无线触摸板。",
     "NSBonjourServices": [
       "_webfilm-sync._tcp"
     ]

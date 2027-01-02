@@ -14,6 +14,7 @@ let package = Package(
         .package(path: "../LayoutKit"),
         .package(path: "../LanLink"),
         .package(path: "../GestureKit"),
+        .package(path: "../TouchpadKit"),
     ],
     targets: [
         .executableTarget(
@@ -25,6 +26,7 @@ let package = Package(
                 .product(name: "LayoutKit", package: "LayoutKit"),
                 .product(name: "LanLink", package: "LanLink"),
                 .product(name: "GestureKit", package: "GestureKit"),
+                .product(name: "TouchpadKit", package: "TouchpadKit"),
             ]
         ),
     ]

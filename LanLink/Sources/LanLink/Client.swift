@@ -22,40 +22,8 @@ public final class LanLinkClient: @unchecked Sendable {
         }
         let conn = try await FrameConnection.connect(host: host, port: port, timeout: 10)
         defer { conn.close() }
-        let identity = store.identity
         do {
-            conn.armTimeout(10)
-            let ephemeral = LinkCrypto.generateKeyPair()
-            let helloFrame = try Wire.helloPayload(
-                intent: Wire.intentSession,
-                identity: identity,
-                ephemeralPub: ephemeral.publicKeyData
-            )
-            try await conn.sendFrame(helloFrame)
-            let reply = try await receiveOrThrow(conn)
-            let ack = try Wire.parseHelloAck(reply)
-            let keys = try Handshake.derive(
-                role: .initiator,
-                hello: helloFrame,
-                helloAck: reply,
-                staticKey: identity.keyPair.privateKey,
-                peerStaticPub: ack.staticPub,
-                ephemeralKey: ephemeral.privateKey,
-                peerEphemeralPub: ack.ephemeralPub
-            )
-            try await conn.sendFrame(Wire.macPayload(Wire.typeClientAuth, Handshake.clientAuth(keys)))
-            let serverAuth = try await receiveOrThrow(conn)
-            let mac = try Wire.parseMac(serverAuth, expectedType: Wire.typeServerAuth)
-            guard LinkCrypto.constantTimeEquals(mac, Handshake.serverAuth(keys)) else {
-                throw LanLinkError.authFailed
-            }
-            // 对方的长期公钥必须和本机保存的已配对记录一致
-            guard store.isTrusted(deviceId: ack.deviceId, publicKey: ack.staticPub) else {
-                throw LanLinkError.notPaired
-            }
-            conn.disarmTimeout()
-
-            let channel = EncryptedChannel(connection: conn, keys: keys, isInitiator: true)
+            let channel = try await openChannel(connection: conn)
             conn.armTimeout(timeout)
             try await channel.send(try Wire.requestPayload(route: route, payload: payload))
             let responseFrame = try await channel.receive()
@@ -66,6 +34,61 @@ public final class LanLinkClient: @unchecked Sendable {
         } catch {
             throw conn.mapError(error)
         }
+    }
+
+    /// 建立持久加密会话：握手完成后连接保持打开，可连续调用 `LanLinkSession.send` 发送单向 NOTIFY 帧，
+    /// 直到本端 `close()` 或对端断开。`onClosed` 在主线程回调，仅对意外断开/对端关闭触发。
+    public func openSession(
+        host: String,
+        port: UInt16,
+        timeout: TimeInterval = 20,
+        onClosed: (@Sendable (LanLinkError?) -> Void)? = nil
+    ) async throws -> LanLinkSession {
+        let conn = try await FrameConnection.connect(host: host, port: port, timeout: 10)
+        do {
+            let channel = try await openChannel(connection: conn)
+            let session = LanLinkSession(connection: conn, channel: channel, onClosed: onClosed)
+            session.startReader()
+            return session
+        } catch {
+            conn.close()
+            throw conn.mapError(error)
+        }
+    }
+
+    private func openChannel(connection conn: FrameConnection) async throws -> EncryptedChannel {
+        let identity = store.identity
+        conn.armTimeout(10)
+        let ephemeral = LinkCrypto.generateKeyPair()
+        let helloFrame = try Wire.helloPayload(
+            intent: Wire.intentSession,
+            identity: identity,
+            ephemeralPub: ephemeral.publicKeyData
+        )
+        try await conn.sendFrame(helloFrame)
+        let reply = try await receiveOrThrow(conn)
+        let ack = try Wire.parseHelloAck(reply)
+        let keys = try Handshake.derive(
+            role: .initiator,
+            hello: helloFrame,
+            helloAck: reply,
+            staticKey: identity.keyPair.privateKey,
+            peerStaticPub: ack.staticPub,
+            ephemeralKey: ephemeral.privateKey,
+            peerEphemeralPub: ack.ephemeralPub
+        )
+        try await conn.sendFrame(Wire.macPayload(Wire.typeClientAuth, Handshake.clientAuth(keys)))
+        let serverAuth = try await receiveOrThrow(conn)
+        let mac = try Wire.parseMac(serverAuth, expectedType: Wire.typeServerAuth)
+        guard LinkCrypto.constantTimeEquals(mac, Handshake.serverAuth(keys)) else {
+            throw LanLinkError.authFailed
+        }
+        // 对方的长期公钥必须和本机保存的已配对记录一致
+        guard store.isTrusted(deviceId: ack.deviceId, publicKey: ack.staticPub) else {
+            throw LanLinkError.notPaired
+        }
+        conn.disarmTimeout()
+        return EncryptedChannel(connection: conn, keys: keys, isInitiator: true)
     }
 
     /// 发起配对。返回会话对象，收到 SAS 后由界面调用 `approve()` / `reject()`。
@@ -239,5 +262,90 @@ public final class LanLinkClient: @unchecked Sendable {
             throw LanLinkError.fromCode(parsed.code, message: parsed.message)
         }
         return frame
+    }
+}
+
+/// 持久加密会话：握手一次后复用同一条 AES-256-GCM 通道连续发送单向 NOTIFY 帧。
+/// 本端 `close()` 幂等且不触发 `onClosed`；对端断开或写完失败会触发一次 `onClosed`（主线程）。
+public final class LanLinkSession: @unchecked Sendable {
+    private let connection: FrameConnection
+    private let channel: EncryptedChannel
+    private let onClosed: (@Sendable (LanLinkError?) -> Void)?
+    private let lock = NSLock()
+    private var closedFlag = false
+    private var readerTask: Task<Void, Never>?
+
+    init(
+        connection: FrameConnection,
+        channel: EncryptedChannel,
+        onClosed: (@Sendable (LanLinkError?) -> Void)?
+    ) {
+        self.connection = connection
+        self.channel = channel
+        self.onClosed = onClosed
+    }
+
+    public var isClosed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return closedFlag
+    }
+
+    func startReader() {
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                // 单向会话里服务端不主动发业务帧；阻塞读用于及时发现对端关闭
+                while true {
+                    _ = try await self.channel.receive()
+                }
+            } catch {
+                self.finish(self.connection.mapError(error))
+            }
+        }
+        lock.lock()
+        readerTask = task
+        lock.unlock()
+    }
+
+    /// 在持久会话里发送一条单向通知帧，对端不会返回响应。
+    public func send(route: String, payload: Data) async throws {
+        guard !route.isEmpty, route.utf8.count <= Wire.maxStringBytes else {
+            throw LanLinkError.badRequest("路由名不正确")
+        }
+        let frame = try Wire.notifyPayload(route: route, payload: payload)
+        if isClosed {
+            throw LanLinkError.connectionClosed("连接已断开")
+        }
+        do {
+            try await channel.send(frame)
+        } catch {
+            let mapped = connection.mapError(error)
+            finish(mapped)
+            throw mapped
+        }
+    }
+
+    public func close() {
+        finish(nil)
+    }
+
+    private func finish(_ error: LanLinkError?) {
+        lock.lock()
+        if closedFlag {
+            lock.unlock()
+            return
+        }
+        closedFlag = true
+        let task = readerTask
+        readerTask = nil
+        lock.unlock()
+        connection.close()
+        task?.cancel()
+        if let error {
+            if let onClosed {
+                DispatchQueue.main.async { onClosed(error) }
+            }
+        }
     }
 }

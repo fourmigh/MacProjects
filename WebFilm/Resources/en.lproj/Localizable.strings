@@ -170,6 +170,16 @@
 "sync.last" = "Last sync: %1$@ · %2$@";
 "sync.toast.received" = "Synced with %1$@";
 
+/* Wireless touchpad */
+"settings.touchpad.title" = "Wireless Touchpad";
+"settings.touchpad.desc" = "Mouse mode on the phone touchpad needs Accessibility permission to move the system cursor. Player and window gestures work without it.";
+"settings.touchpad.granted" = "Granted";
+"settings.touchpad.denied" = "Not granted";
+"settings.touchpad.ready" = "Mouse mode is available. If the cursor still does not move, quit and reopen WebFilm.";
+"settings.touchpad.hint" = "Enable WebFilm in System Settings → Privacy & Security → Accessibility, then quit and reopen WebFilm.";
+"settings.touchpad.request" = "Request Permission";
+"settings.touchpad.openSettings" = "Open Accessibility Settings";
+
 /* 原生页面 */
 "site.loading" = "Loading…";
 "site.empty" = "No results. Please try again later.";

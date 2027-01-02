@@ -12,7 +12,11 @@
 - **数字比对配对（SAS）**：`LanLinkServerDelegate.serverDidReceivePairingRequest(_:)` 收到 `PendingPairing`（含 6 位 `sas`）；任意一端 `approve()` 即完成，`reject()` 拒绝，120 秒未确认自动失效。
 - **加密通道**：ECDH P-256（临时 + 长期交叉混合）→ HKDF-SHA256 → AES-256-GCM；已配对公钥固定，未配对设备直接拒绝。
 - **路由**：`register(route:) { LinkRequest throws -> Data }`，负载对模块不透明；业务处理抛错会以错误响应返回给对端。
-- **客户端**：`LanLinkClient.request(host:port:route:payload:)` 走已配对加密会话；`startPairing(...)` 发起配对并由 `LanLinkPairingDelegate` 回调 SAS / 结果。
+- **持久加密会话与单向通知**：`registerNotify(route:) { LinkRequest -> Void }` 只接收不响应，适合手机触摸板/遥控器等连续动作流；
+  服务端一次握手后循环读帧，首帧后解除 20 秒超时；`openSession(...)` 返回 `LanLinkSession`，可连续 `send(route:payload:)` 发送
+  `NOTIFY` 帧，连接保持打开直到本端 `close()` 或对端断开；同一服务端可同时处理普通 request 和持久会话。
+- **客户端**：`LanLinkClient.request(host:port:route:payload:)` 走已配对加密会话；`openSession(...)` 建立持久会话；
+  `startPairing(...)` 发起配对并由 `LanLinkPairingDelegate` 回调 SAS / 结果。
 
 ## 结构
 
@@ -39,11 +43,22 @@ server.register(route: "history/sync") { request in
     // request.peerDeviceId / peerDeviceName / payload（不透明字节）
     return handleBusiness(request.payload)
 }
+// 持久会话单向通知：只回调、不返回响应，处理抛错也不会断开连接
+server.registerNotify(route: "touchpad/control") { request in
+    handleAction(request.payload)
+}
 let port = try await server.start()      // 默认 51888
 
 // 另一个已配对会话（客户端角色，Mac 上也可用）：
 let client = LanLinkClient(store: store)
 let response = try await client.request(host: host, port: port, route: "history/sync", payload: bytes)
+
+// 持久会话：一次握手后连续发送 NOTIFY，直到 close() 或对端断开；onClosed 在主线程回调
+let session = try await client.openSession(host: host, port: port) { error in
+    // 对端断开/连接异常；本端主动 close() 不回调
+}
+try await session.send(route: "touchpad/control", payload: actionBytes)
+session.close()
 ```
 
 宿主应用需要在自己的 `Info.plist` 里声明：
@@ -64,6 +79,8 @@ let response = try await client.request(host: host, port: port, route: "history/
 3. 交换 HMAC 认证帧并校验后，两端显示同一个 SAS；中间人场景两端 SAS 不同，用户比对可发现。
 4. 任一端 `approve()` 发送 `PAIR_ACCEPT`（HMAC 认证）；客户端确认时服务端持久化公钥并回 `PAIR_ACCEPT`；服务端确认时客户端持久化公钥并回 `PAIR_ACCEPT`，服务端等待该确认；最后一刻对端拒绝会回滚。
 5. 会话：服务端只接受公钥已固定的设备；客户端也校验 `HELLO_ACK` 公钥与本地已配对记录一致；之后所有帧为 `nonce(12) || AES-256-GCM(密文+tag)`，计数器严格递增。
+6. 加密通道内帧类型：`0x20 REQUEST`（route + payload）、`0x21 RESPONSE`（status + payload）、`0x22 NOTIFY`（route + payload，单向无响应）。
+   服务端收到 `NOTIFY` 后调用 `registerNotify` 注册的处理器；未知路由或处理器异常静默忽略，连接保持。持久会话在服务端 `stop()` 时会主动关闭所有活动连接，客户端 `onClosed` 触发。
 
 线协议与错误码见 Android 版 README（两端一致）。
 
@@ -75,7 +92,8 @@ let response = try await client.request(host: host, port: port, route: "history/
 swift run LanLinkSelfTest
 ```
 
-覆盖：HKDF/SAS/AES-GCM、中间人 SAS 不一致、**跨端互操作固定向量**（与 Android 版 `LanLinkTest` 使用同一组固定密钥和期望值）、未配对请求被拒、拒绝配对、客户端确认配对、Mac 端确认配对、已配对加密路由往返、未知路由、持久化与移除设备后再次被拒。
+覆盖：HKDF/SAS/AES-GCM、中间人 SAS 不一致、**跨端互操作固定向量**（与 Android 版 `LanLinkTest` 使用同一组固定密钥和期望值）、未配对请求被拒、拒绝配对、客户端确认配对、Mac 端确认配对、已配对加密路由往返、未知路由、持久化与移除设备后再次被拒；
+持久会话覆盖连续 NOTIFY、与普通 request 共存、主动 close 不回调、服务端停止触发 `onClosed`。
 
 ## 与其他平台的差异
 

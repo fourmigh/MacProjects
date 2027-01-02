@@ -1,7 +1,9 @@
+import AppKit
 import Foundation
 import SwiftUI
 import LanLink
 import PlayerKit
+import TouchpadKit
 
 /// 观看历史同步（macOS 端作为同步中心）。
 ///
@@ -27,6 +29,7 @@ final class HistorySyncService: ObservableObject, LanLinkServerDelegate {
 
     private weak var controller: BrowserController?
     private var attached = false
+    private var touchpadService: TouchpadService?
     private let defaults: UserDefaults
 
     private init(defaults: UserDefaults = .standard) {
@@ -61,6 +64,17 @@ final class HistorySyncService: ObservableObject, LanLinkServerDelegate {
             }
             return response
         }
+        // 无线触摸板复用同一个加密服务和配对列表，业务路由独立为 touchpad/control。
+        let touchpadExecutor = TouchpadActionExecutor(
+            playerProvider: { PlayerHost.shared.session },
+            windowProvider: {
+                NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first
+            },
+            closePlayer: { PlayerHost.shared.close() }
+        )
+        let service = TouchpadService(executor: touchpadExecutor)
+        service.register(on: server)
+        touchpadService = service
         pairedDevices = store.trustedDevices
         let saved = defaults.bool(forKey: Self.enabledKey)
         enabled = saved

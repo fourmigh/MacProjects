@@ -23,6 +23,10 @@ Android 版 [`WebFilm`](../../AndroidProjects/WebFilm) 的原生 macOS 移植：
   集数和进度取并集、每集取最新进度、当前集跟随最近观看的一端；首次配对时手机自动发现这台 Mac，
   两端显示同一组 6 位数字（SAS），比对一致后任一端点「允许」即可；之后手机端回前台、切后台和播放中每 60 秒（仅 Wi-Fi）静默同步，
   删除/清空/换源两端保持一致；Mac 设置里可移除已配对设备
+- **无线触摸板接收端**：同一 Wi-Fi 下，Android 版 WebFilm 的「我的 → 设置 → 无线触摸板」可把手机当触摸板，
+  通过已配对的 LanLink 加密会话控制这台 Mac：单指调亮度/音量、快进快退、双击暂停/播放，双指全屏/关闭播放器/最小化窗口；
+  鼠标模式可移动系统光标、左右键单击和滚动。Mac 端由独立 `TouchpadKit` 解码并执行，
+  WebFilm 只注册 `touchpad/control` 路由；鼠标注入需要给 WebFilm 开启「辅助功能」权限
 - **系列电影自动整合**：电影（默认选集 `0`）在后台用 TMDb 查出系列，再搜索站点上的每部电影并预填 m3u8，
   整个系列合并成一条历史；源失效或下载失败时自动重新搜索、验证并替换源播放（需配置 TMDb API Key）
 - **内置播放器（AVPlayer）**：在主窗口内全屏覆盖播放（不再新开窗口），系统原生控制栏、选集菜单、0.75x–2x 倍速、
@@ -63,6 +67,8 @@ WebFilm/
 - [`../GestureKit`](../GestureKit/README.md)：通用触控板手势识别与窗口全屏切换，PlayerKit 手势功能的底层实现；
 - [`../LanLink`](../LanLink/README.md)：局域网加密通道（Bonjour 广播、数字比对配对、长期公钥固定、AES-GCM 路由收发），与 Android 版线协议一致。
   WebFilm 在 `Sync/HistorySyncService.swift` 里注册 `history/sync` 路由，业务负载是 PlayerKit 的历史快照。
+- [`../TouchpadKit`](../TouchpadKit/README.md)：无线触摸板接收端，解码 `touchpad/control` 动作帧并执行播放器/窗口/鼠标操作；
+  与历史同步共用同一个 LanLink 服务和已配对设备，由 `HistorySyncService.attach` 一行挂接。
 
 ## 构建与运行
 
@@ -106,6 +112,9 @@ cd WebFilm
   `downloads/`（下载任务与分片）、系列缓存由 `MovieDb` 写入同目录。
 - 局域网同步开关存在 `UserDefaults`（`webfilm.lan_sync_enabled`，默认关闭）。开启后监听 51888（占用时顺延）并通过 Bonjour 广播
   `_webfilm-sync._tcp`；`Support/Info.plist` 与 `app.json` 声明了本地网络用途和 Bonjour 服务，首次开启时系统会请求「本地网络」权限。
+- 无线触摸板复用同一个服务和 `lanlink.json` 里的配对记录，不额外监听端口，也没有单独开关；关闭局域网同步即同时停用触摸板接收。
+  鼠标模式通过 `CGEvent` 注入系统事件，首次使用需要在「系统设置 → 隐私与安全性 → 辅助功能」里允许 WebFilm；
+  Mac 版设置里的「无线触摸板」卡片会显示授权状态，并提供「请求权限」和「打开辅助功能设置」快捷入口（授权后需重启 WebFilm）。
 - TMDb API Key 只读 Keychain 里设置保存的 Key；不写进代码，也不读环境变量。
 
 ## 与 Android 版的差异
