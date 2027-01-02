@@ -22,8 +22,9 @@ extension PlayerSession: TouchpadPlayerTarget {}
 public final class TouchpadActionExecutor {
     public typealias PlayerProvider = @MainActor () -> TouchpadPlayerTarget?
 
-    /// 与 Android 手势约定一致：整屏宽度对应 120 秒进度。
-    public nonisolated static let defaultSeekRangeMs: Double = 120_000
+    /// 由 `TouchpadConfig.current` 决定整屏宽度对应的进度时长，避免两端各写一份常量。
+    public nonisolated static let defaultSeekRangeMs: Double =
+        TouchpadConfig.current.seekRangeSeconds * 1_000
 
     private let playerProvider: PlayerProvider
     private let windowController: TouchpadWindowControlling

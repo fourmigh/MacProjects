@@ -49,6 +49,7 @@ public enum TouchpadProtocolError: Error, Equatable, LocalizedError {
 /// ```
 public enum TouchpadProtocol {
     public static let route = "touchpad/control"
+    public static let configRoute = "touchpad/config"
     public static let version: UInt8 = 1
 
     private static let typeBrightnessDelta: UInt8 = 0x01

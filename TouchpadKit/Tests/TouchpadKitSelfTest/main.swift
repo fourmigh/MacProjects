@@ -65,7 +65,18 @@ func data(_ bytes: [UInt8]) -> Data { Data(bytes) }
 
 func testProtocolDecode() {
     checkEqual(TouchpadProtocol.route, "touchpad/control", "route")
+    checkEqual(TouchpadProtocol.configRoute, "touchpad/config", "config route")
     checkEqual(TouchpadProtocol.version, 1, "version")
+    checkEqual(TouchpadConfig.current.protocolVersion, 1, "config protocol version")
+    checkEqual(TouchpadConfig.current.seekRangeSeconds, 120, "config seek range")
+    check(TouchpadConfig.current.supportedActions.contains("mouseScroll"), "config action names")
+    do {
+        let encoded = try TouchpadConfig.current.encode()
+        let decoded = try JSONDecoder().decode(TouchpadConfig.self, from: encoded)
+        checkEqual(decoded, TouchpadConfig.current, "config json roundtrip")
+    } catch {
+        check(false, "config encode failed: \\(error)")
+    }
 
     do {
         checkEqual(try TouchpadProtocol.decode(data([0x01, 0x01, 0x3F, 0x00, 0x00, 0x00])), .brightnessDelta(0.5), "brightness")
@@ -355,7 +366,25 @@ func testServiceRoute() async {
         windowController: window,
         mouseInjector: mouse
     )
-    TouchpadService(executor: executor).register(on: server)
+    let negotiatedConfig = TouchpadConfig(
+        protocolVersion: Int(TouchpadProtocol.version),
+        seekRangeSeconds: 90,
+        supportedActions: ["brightnessDelta", "volumeDelta", "playPause"]
+    )
+    TouchpadService(executor: executor, config: negotiatedConfig).register(on: server)
+
+    do {
+        let payload = try await client.request(
+            host: "127.0.0.1",
+            port: port,
+            route: TouchpadProtocol.configRoute,
+            payload: Data()
+        )
+        let decoded = try JSONDecoder().decode(TouchpadConfig.self, from: payload)
+        checkEqual(decoded, negotiatedConfig, "config route returns negotiated config")
+    } catch {
+        check(false, "config route failed: \\(error)")
+    }
 
     func waitUntil(_ condition: () -> Bool) async -> Bool {
         for _ in 0..<100 {

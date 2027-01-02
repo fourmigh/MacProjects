@@ -7,15 +7,21 @@ public final class TouchpadService: @unchecked Sendable {
     public static let route = TouchpadProtocol.route
 
     private let executor: TouchpadActionExecutor
+    private let config: TouchpadConfig
     private let lock = NSLock()
     private var queue: [TouchpadAction] = []
     private var draining = false
 
-    public init(executor: TouchpadActionExecutor) {
+    public init(executor: TouchpadActionExecutor, config: TouchpadConfig = .current) {
         self.executor = executor
+        self.config = config
     }
 
     public func register(on server: LanLinkServer) {
+        let config = self.config
+        server.register(route: TouchpadProtocol.configRoute) { _ in
+            try config.encode()
+        }
         server.registerNotify(route: Self.route) { [self] request in
             guard let action = try? TouchpadProtocol.decode(request.payload) else { return }
             enqueue(action)

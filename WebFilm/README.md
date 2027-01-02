@@ -26,7 +26,7 @@ Android 版 [`WebFilm`](../../AndroidProjects/WebFilm) 的原生 macOS 移植：
 - **无线触摸板接收端**：同一 Wi-Fi 下，Android 版 WebFilm 的「我的 → 设置 → 无线触摸板」可把手机当触摸板，
   通过已配对的 LanLink 加密会话控制这台 Mac：单指调亮度/音量、快进快退、双击暂停/播放，双指全屏/关闭播放器/最小化窗口；
   鼠标模式可移动系统光标、左右键单击和滚动。Mac 端由独立 `TouchpadKit` 解码并执行，
-  WebFilm 只注册 `touchpad/control` 路由；鼠标注入需要给 WebFilm 开启「辅助功能」权限
+  WebFilm 只注册 `touchpad/control` 路由和提供 `touchpad/config` 配置协商；鼠标注入需要给 WebFilm 开启「辅助功能」权限
 - **系列电影自动整合**：电影（默认选集 `0`）在后台用 TMDb 查出系列，再搜索站点上的每部电影并预填 m3u8，
   整个系列合并成一条历史；源失效或下载失败时自动重新搜索、验证并替换源播放（需配置 TMDb API Key）
 - **内置播放器（AVPlayer）**：在主窗口内全屏覆盖播放（不再新开窗口），系统原生控制栏、选集菜单、0.75x–2x 倍速、
